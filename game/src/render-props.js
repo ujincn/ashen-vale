@@ -1,8 +1,12 @@
-// render-props.js — everything that stands on the ground: pines, oaks, rocks and bushes, and the eight landmarks
-// drawn as tall silhouettes that read from far off (lighthouse, windmill, observatory, colossus, crater post,
-// bridge ends, quarry buildings and crane, chapel). Each part is a drawable sorted by its base y in render.js.
-const PINE = [[44, 90, 54], [56, 114, 66], [74, 138, 78]];
-const OAK = [[74, 118, 56], [98, 146, 72], [134, 172, 92]];
+// render-props.js — everything that stands on the ground: pines, oaks, aspens, burnt snags and undergrowth, rocks
+// and bushes, the twelve waystones, the railway's telegraph poles and signposts, and the eight landmarks drawn as
+// tall silhouettes that read from far off (lighthouse, windmill, observatory, colossus, crater post, bridge ends
+// and signal lamp, quarry buildings and crane, chapel). Each part is a drawable sorted by its base y in render.js.
+import { LANDMARK_SCALE } from './constants.js';
+
+const PINE = [[38, 84, 58], [50, 108, 70], [68, 132, 84]];
+const OAK = [[70, 112, 54], [96, 144, 70], [132, 172, 92]];
+const ASPEN = [[146, 126, 58], [176, 150, 70], [210, 186, 98]];
 
 function circle(ctx, x, y, r) {
   ctx.beginPath();
@@ -68,31 +72,115 @@ function sign(ctx, x, y, text, angle = 0) {
 // ---- vegetation and stones ---------------------------------------------------------------------------------------
 
 export function drawTree(ctx, tree, time) {
-  const k = 0.9 + tree.variant * 0.06;
+  const k = 0.88 + tree.variant * 0.07;
   const sway = Math.sin(time * 1.2 + tree.x * 0.013 + tree.y * 0.007) * 1.6;
-  shadow(ctx, tree.x + 7, tree.y + 3, tree.r * 1.15, tree.r * 0.55);
-  ctx.fillStyle = '#5a4030';
-  ctx.fillRect(tree.x - 2, tree.y - 12, 4, 12);
-  if (tree.type === 'pine') {
-    const h = tree.r * 1.7;
-    ctx.fillStyle = tone(PINE[0], k);
-    circle(ctx, tree.x + sway * 0.3, tree.y - h * 0.45, tree.r);
-    ctx.fillStyle = tone(PINE[1], k);
-    circle(ctx, tree.x + sway * 0.6, tree.y - h * 0.78, tree.r * 0.78);
-    ctx.fillStyle = tone(PINE[2], k);
-    circle(ctx, tree.x + sway, tree.y - h * 1.08, tree.r * 0.5);
-    ctx.fillStyle = 'rgba(200,230,160,0.35)';
-    circle(ctx, tree.x + sway - tree.r * 0.15, tree.y - h * 1.18, tree.r * 0.2);
-  } else {
-    const h = tree.r * 1.4;
-    ctx.fillStyle = tone(OAK[0], k);
-    circle(ctx, tree.x - tree.r * 0.45 + sway * 0.3, tree.y - h * 0.6, tree.r * 0.7);
-    circle(ctx, tree.x + tree.r * 0.45 + sway * 0.3, tree.y - h * 0.55, tree.r * 0.68);
-    ctx.fillStyle = tone(OAK[1], k);
-    circle(ctx, tree.x + sway * 0.6, tree.y - h * 0.95, tree.r * 0.72);
-    ctx.fillStyle = tone(OAK[2], k);
-    circle(ctx, tree.x + sway - tree.r * 0.2, tree.y - h * 1.15, tree.r * 0.36);
+  const { x, y, r } = tree;
+  shadow(ctx, x + r * 0.55, y + 3, r * 1.3, r * 0.5);
+  if (tree.type === 'snag') {
+    // A burnt trunk on the ridge: charcoal limbs with an ember-red split.
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#2c2420';
+    ctx.lineWidth = r * 0.3;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + sway * 0.3, y - r * 2.2);
+    ctx.moveTo(x + sway * 0.15, y - r * 1.3);
+    ctx.lineTo(x - r * 0.8, y - r * 1.9);
+    ctx.moveTo(x + sway * 0.2, y - r * 1.6);
+    ctx.lineTo(x + r * 0.75, y - r * 2.1);
+    ctx.stroke();
+    ctx.strokeStyle = '#b8502c';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 1, y - 2);
+    ctx.lineTo(x + sway * 0.3 - 1, y - r * 1.6);
+    ctx.stroke();
+    return;
   }
+  ctx.fillStyle = '#5a4030';
+  ctx.fillRect(x - 2, y - r * 0.6, 4, r * 0.6);
+  if (tree.type === 'pine') {
+    // Three stacked tiers, each a drooping triangle; the left flank catches the north-west light.
+    for (let i = 0; i < 3; i++) {
+      const w = r * (1.05 - i * 0.27);
+      const base = y - r * (0.3 + i * 0.44);
+      const tip = [x + sway * (0.3 + i * 0.35), base - r * 0.98];
+      ctx.fillStyle = tone(PINE[i], k);
+      poly(ctx, [tip, [x + w, base], [x + w * 0.5, base - r * 0.1], [x - w * 0.5, base - r * 0.1], [x - w, base]]);
+      ctx.fillStyle = 'rgba(214,236,190,0.16)';
+      poly(ctx, [tip, [x - w * 0.5, base - r * 0.1], [x - w, base]]);
+    }
+    return;
+  }
+  const c = tree.type === 'aspen' ? ASPEN : OAK;
+  const h = r * 1.2;
+  ctx.fillStyle = tone(c[0], k);
+  circle(ctx, x - r * 0.5, y - h * 0.62, r * 0.72);
+  circle(ctx, x + r * 0.5, y - h * 0.56, r * 0.7);
+  circle(ctx, x, y - h * 0.5, r * 0.88);
+  ctx.fillStyle = tone(c[1], k);
+  circle(ctx, x - r * 0.22 + sway * 0.5, y - h * 1.02, r * 0.72);
+  circle(ctx, x + r * 0.46 + sway * 0.4, y - h * 0.82, r * 0.54);
+  ctx.fillStyle = tone(c[2], k);
+  circle(ctx, x - r * 0.34 + sway, y - h * 1.14, r * 0.44);
+}
+
+/** Undergrowth between the trunks: a knee-high shoot of the same species, drawn small and never solid. */
+export function drawSapling(ctx, tree, time) {
+  const sway = Math.sin(time * 1.6 + tree.x * 0.021) * 0.8;
+  const { x, y, r } = tree;
+  if (tree.type === 'pine') {
+    ctx.fillStyle = tree.variant % 2 ? '#3f7a52' : '#477a4c';
+    poly(ctx, [[x + sway, y - r * 1.9], [x + r * 0.8, y], [x - r * 0.8, y]]);
+    ctx.fillStyle = 'rgba(214,236,190,0.18)';
+    poly(ctx, [[x + sway, y - r * 1.9], [x - r * 0.35, y - r * 0.6], [x - r * 0.8, y]]);
+  } else if (tree.type === 'snag') {
+    ctx.strokeStyle = '#3a2e26';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + sway, y - r * 1.8);
+    ctx.moveTo(x + sway * 0.5, y - r);
+    ctx.lineTo(x + r * 0.7, y - r * 1.5);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = tree.type === 'aspen' ? '#b89a46' : '#4f8a44';
+    circle(ctx, x + sway, y - r * 0.9, r * 0.75);
+    ctx.fillStyle = tree.type === 'aspen' ? '#d4bc5c' : '#6aa854';
+    circle(ctx, x - r * 0.2 + sway, y - r * 1.1, r * 0.4);
+  }
+}
+
+/** A waystone: a kneeling-height standing stone with a rune. Dormant it is grey; awakened the rune glows teal. */
+function drawWaystone(ctx, item, state, light, time) {
+  const { x, y } = item;
+  const awake = state.waystones.has(item.ref.id);
+  shadow(ctx, x + 4, y + 2, 9, 3.5);
+  ctx.fillStyle = awake ? '#7a9a96' : '#8a867e';
+  poly(ctx, [[x - 7, y], [x - 6, y - 26], [x - 2, y - 34], [x + 5, y - 31], [x + 7, y - 22], [x + 7, y]]);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  poly(ctx, [[x + 2, y], [x + 2, y - 32.5], [x + 5, y - 31], [x + 7, y - 22], [x + 7, y]]);
+  ctx.fillStyle = awake ? '#8ff0e0' : '#5c5852';
+  circle(ctx, x - 1, y - 22, 3);
+  ctx.fillRect(x - 2.2, y - 19, 2.4, 9);
+  if (awake) {
+    const p = 0.6 + 0.4 * Math.sin(time * 3 + x);
+    ctx.fillStyle = `rgba(120,240,220,${(0.22 * p).toFixed(3)})`;
+    circle(ctx, x - 1, y - 20, 16 + 3 * p);
+  }
+}
+
+/** A telegraph pole beside the railway. */
+function drawPole(ctx, item) {
+  const { x, y } = item;
+  shadow(ctx, x + 3, y + 1, 5, 2, 0.25);
+  ctx.fillStyle = '#3a2c22';
+  ctx.fillRect(x - 2, y - 34, 4, 34);
+  ctx.fillRect(x - 10, y - 30, 20, 3);
+  ctx.fillRect(x - 7, y - 24, 14, 2.5);
+  ctx.fillStyle = '#9aa0a4';
+  ctx.fillRect(x - 9, y - 33, 2.5, 3);
+  ctx.fillRect(x + 6.5, y - 33, 2.5, 3);
 }
 
 export function drawRock(ctx, rock) {
@@ -387,32 +475,34 @@ function drawBridgeEnd(ctx, item, state, light) {
   ctx.moveTo(cx + nx * (b.width / 2 + 2), cy + ny * (b.width / 2 + 2) - 22);
   ctx.lineTo(cx - nx * (b.width / 2 + 2), cy - ny * (b.width / 2 + 2) - 22);
   ctx.stroke();
-  if (item.kind === 'bridge-north') {
-    const sx = 1532;
-    const sy = 2068;
-    shadow(ctx, sx + 5, sy + 2, 7, 3);
-    ctx.fillStyle = '#3a3430';
-    ctx.fillRect(sx - 2.5, sy - 52, 5, 52);
-    ctx.strokeStyle = '#3a3430';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let d = 8; d < 50; d += 7) {
-      ctx.moveTo(sx - 6, sy - d);
-      ctx.lineTo(sx + 6, sy - d);
-    }
-    ctx.stroke();
-    const lit = state.quests.signalLit;
-    ctx.fillStyle = '#2a2622';
-    rrect(ctx, sx - 9, sy - 70, 18, 22, 4);
-    ctx.fillStyle = lit ? '#58e07a' : light.isNight ? '#5a1e18' : '#8a2a22';
-    circle(ctx, sx, sy - 59, 5.5);
-    if (lit) {
-      ctx.fillStyle = 'rgba(88,224,122,0.35)';
-      circle(ctx, sx, sy - 59, 13);
-    }
-    ctx.fillStyle = '#2a2622';
-    ctx.fillRect(sx - 10, sy - 72, 20, 3);
+}
+
+/** The signal lamp by the bridge's north end: dark until the third task, then a green lamp over the deck. */
+function drawSignalLamp(ctx, state, light) {
+  const x = 1532;
+  const y = 2068;
+  shadow(ctx, x + 5, y + 2, 7, 3);
+  ctx.fillStyle = '#3a3430';
+  ctx.fillRect(x - 2.5, y - 52, 5, 52);
+  ctx.strokeStyle = '#3a3430';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let d = 8; d < 50; d += 7) {
+    ctx.moveTo(x - 6, y - d);
+    ctx.lineTo(x + 6, y - d);
   }
+  ctx.stroke();
+  const lit = state.quests.signalLit;
+  ctx.fillStyle = '#2a2622';
+  rrect(ctx, x - 9, y - 70, 18, 22, 4);
+  ctx.fillStyle = lit ? '#58e07a' : light.isNight ? '#5a1e18' : '#8a2a22';
+  circle(ctx, x, y - 59, 5.5);
+  if (lit) {
+    ctx.fillStyle = 'rgba(88,224,122,0.35)';
+    circle(ctx, x, y - 59, 13);
+  }
+  ctx.fillStyle = '#2a2622';
+  ctx.fillRect(x - 10, y - 72, 20, 3);
 }
 
 function drawQuarryOffice(ctx, light) {
@@ -428,6 +518,8 @@ function drawQuarryOffice(ctx, light) {
   ctx.fillStyle = '#a85a44';
   poly(ctx, [[x - 32, y - 34], [x, y - 54], [x, y - 50], [x - 26, y - 34]]);
   ctx.fillStyle = '#4a3a2a';
+  ctx.fillRect(x - 17, y - 62, 6, 18);
+  ctx.fillRect(x - 19, y - 64, 10, 3);
   ctx.fillRect(x - 8, y - 20, 12, 20);
   windowGlow(ctx, x + 12, y - 26, 10, 9, light);
   ctx.fillStyle = '#6a5238';
@@ -447,6 +539,9 @@ function drawQuarryGarage(ctx, light) {
   ctx.fillRect(x - 31, y - 40, 62, 40);
   ctx.fillStyle = '#6a5a4a';
   ctx.fillRect(x - 35, y - 46, 70, 8);
+  ctx.fillStyle = '#55483a';
+  ctx.fillRect(x - 22, y - 56, 4, 10);
+  ctx.fillRect(x - 23.5, y - 58, 7, 2.5);
   ctx.fillStyle = 'rgba(0,0,0,0.12)';
   ctx.fillRect(x + 12, y - 38, 19, 38);
   ctx.fillStyle = '#55483a';
@@ -522,6 +617,10 @@ function drawChapel(ctx, l, light) {
   poly(ctx, [[x - 36, y - 48], [x, y - 74], [x + 36, y - 48]]);
   ctx.fillStyle = '#6e7686';
   poly(ctx, [[x - 36, y - 48], [x, y - 74], [x, y - 70], [x - 30, y - 48]]);
+  // The chimney on the nave, where the stove smokes.
+  ctx.fillStyle = '#8c8578';
+  ctx.fillRect(x + 17, y - 76, 6, 20);
+  ctx.fillRect(x + 15.5, y - 78, 9, 3);
   ctx.fillStyle = '#4a3a2a';
   ctx.beginPath();
   ctx.moveTo(x - 7, y);
@@ -559,19 +658,30 @@ function drawChapel(ctx, l, light) {
   ctx.fillRect(x - 41, y - 131, 8, 2);
 }
 
+/** Draw a landmark part `k` times larger about its base, so it reads from far off without moving its footing. */
+function tall(ctx, item, k, draw) {
+  ctx.save();
+  ctx.translate(item.x, item.y);
+  ctx.scale(k, k);
+  ctx.translate(-item.x, -item.y);
+  draw();
+  ctx.restore();
+}
+
 export function drawLandmarkPart(ctx, item, state, light, time) {
+  const S = LANDMARK_SCALE;
   switch (item.kind) {
     case 'lighthouse':
-      drawLighthouse(ctx, item.ref, light, time);
+      tall(ctx, item, S.lighthouse, () => drawLighthouse(ctx, item.ref, light, time));
       break;
     case 'windmill':
-      drawWindmill(ctx, item.ref, light, time);
+      tall(ctx, item, S.windmill, () => drawWindmill(ctx, item.ref, light, time));
       break;
     case 'observatory':
-      drawObservatory(ctx, item.ref, light);
+      tall(ctx, item, S.observatory, () => drawObservatory(ctx, item.ref, light));
       break;
     case 'colossus':
-      drawColossus(ctx, item.ref, light);
+      tall(ctx, item, S.colossus, () => drawColossus(ctx, item.ref, light));
       break;
     case 'crater-post':
       drawCraterPost(ctx, item.ref, light);
@@ -580,17 +690,26 @@ export function drawLandmarkPart(ctx, item, state, light, time) {
     case 'bridge-south':
       drawBridgeEnd(ctx, item, state, light);
       break;
+    case 'signal-lamp':
+      tall(ctx, item, S.signal, () => drawSignalLamp(ctx, state, light));
+      break;
     case 'quarry-office':
-      drawQuarryOffice(ctx, light);
+      tall(ctx, item, S.office, () => drawQuarryOffice(ctx, light));
       break;
     case 'quarry-garage':
-      drawQuarryGarage(ctx, light);
+      tall(ctx, item, S.garage, () => drawQuarryGarage(ctx, light));
       break;
     case 'quarry-crane':
       drawCrane(ctx, time);
       break;
     case 'chapel':
-      drawChapel(ctx, item.ref, light);
+      tall(ctx, item, S.chapel, () => drawChapel(ctx, item.ref, light));
+      break;
+    case 'waystone':
+      drawWaystone(ctx, item, state, light, time);
+      break;
+    case 'pole':
+      drawPole(ctx, item);
       break;
     case 'signpost':
       sign(ctx, item.x, item.y, item.text, item.angle ?? 0);
@@ -630,9 +749,14 @@ export function landmarkDrawables(world, view) {
       }
       case 'quarry':
         items.push({ kind: 'signpost', x: 1400, y: 2496, text: 'QUARRY', angle: 0 });
+        items.push({ kind: 'signpost', x: 1240, y: 2562, text: 'LIGHTHOUSE  →', angle: -0.12 });
         items.push({ kind: 'quarry-office', x: 1308, y: 2474, ref: l });
         items.push({ kind: 'quarry-garage', x: 1493, y: 2592, ref: l });
         items.push({ kind: 'quarry-crane', x: 1420, y: 2672, ref: l });
+        break;
+      case 'colossus':
+        items.push({ kind: 'signpost', x: 2204, y: 1550, text: 'CRATER  →', angle: -0.5 });
+        items.push({ kind: 'colossus', x: l.x, y: l.y, ref: l });
         break;
       case 'chapel':
         items.push({ kind: 'signpost', x: 1700, y: 1722, text: 'QUARRY  →', angle: 0.5 });
@@ -641,6 +765,21 @@ export function landmarkDrawables(world, view) {
         break;
       default:
         break;
+    }
+  }
+  const b = world.bridge;
+  if (inView(1532, 2068, 40)) items.push({ kind: 'signal-lamp', x: 1532, y: 2068 });
+  for (const s of world.waystones) if (inView(s.x, s.y, 40)) items.push({ kind: 'waystone', x: s.x, y: s.y, ref: s });
+  // Telegraph poles down the railway, skipping the stretch over the bridge.
+  for (let i = 0; i < world.rail.length - 1; i++) {
+    const [ax, ay] = world.rail[i];
+    const [bx, by] = world.rail[i + 1];
+    const len = Math.hypot(bx - ax, by - ay);
+    for (let d = 90; d < len; d += 170) {
+      const x = ax + ((bx - ax) * d) / len + 13;
+      const y = ay + ((by - ay) * d) / len + 13;
+      if (Math.hypot(x - b.x, y - b.y) < 130 || !inView(x, y, 20)) continue;
+      items.push({ kind: 'pole', x, y });
     }
   }
   return items;

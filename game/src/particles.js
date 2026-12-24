@@ -1,5 +1,5 @@
-// particles.js — dust, sparks, embers, steam, fireflies and foam: a small pooled particle system with the
-// ambient emitters that keep the Vale alive (crater steam, night fireflies, surf foam).
+// particles.js — dust, sparks, embers, steam, smoke, fireflies and foam: a small pooled particle system with the
+// ambient emitters that keep the Vale alive (crater steam and embers, chimney smoke, night fireflies, surf foam).
 import { mulberry32 } from './seeded-random.js';
 import { CRATER } from './constants.js';
 import { coastX, regionWeights } from './world.js';
@@ -28,7 +28,7 @@ export function emit(particles, kind, x, y, options = {}) {
         add(particles, { ...base, life: 0.5 + rng() * 0.3, size: 4 + rng() * 4 });
         break;
       case 'truck-dust':
-        add(particles, { ...base, life: 0.8 + rng() * 0.5, size: 8 + rng() * 8 });
+        add(particles, { ...base, life: 0.8 + rng() * 0.5, size: 12 + rng() * 10 });
         break;
       case 'spark':
         add(particles, { ...base, life: 1 + rng() * 0.6, size: 2 + rng() * 2, gravity: 120 });
@@ -37,7 +37,7 @@ export function emit(particles, kind, x, y, options = {}) {
         add(particles, { ...base, life: 2 + rng() * 1.5, size: 1.5 + rng() * 1.5, sway: rng() * 6 });
         break;
       case 'steam':
-        add(particles, { ...base, life: 2.5 + rng() * 1.5, size: 10 + rng() * 10 });
+        add(particles, { ...base, life: 2.5 + rng() * 1.5, size: 6 + rng() * 8 });
         break;
       case 'firefly':
         add(particles, { ...base, life: 3 + rng() * 3, size: 1.2 + rng() * 1, sway: rng() * 6 });
@@ -49,7 +49,7 @@ export function emit(particles, kind, x, y, options = {}) {
         add(particles, { ...base, life: 0.35 + rng() * 0.2, size: 2 + rng() * 2, gravity: 200 });
         break;
       case 'smoke':
-        add(particles, { ...base, life: 1.2 + rng() * 0.6, size: 6 + rng() * 6 });
+        add(particles, { ...base, life: 2 + rng() * 1.4, size: 4 + rng() * 4 });
         break;
       default:
         add(particles, { ...base, life: 1, size: 3 });
@@ -70,7 +70,7 @@ export function updateParticles(particles, dt, time) {
       p.vx += Math.sin(time * 3 + p.seed * 9) * (p.sway ?? 4) * dt * 6;
       p.vy += Math.cos(time * 2 + p.seed * 7) * (p.sway ?? 4) * dt * 4;
       if (p.kind === 'ember') p.vy -= 18 * dt;
-    } else if (p.kind === 'steam') {
+    } else if (p.kind === 'steam' || p.kind === 'smoke') {
       p.vy -= 10 * dt;
       p.vx *= 1 - dt;
     } else if (p.gravity) {
@@ -85,12 +85,18 @@ export function updateParticles(particles, dt, time) {
 }
 
 /**
- * Ambient emitters, only inside the camera's view: steam and embers off the crater, fireflies in the forest at
- * night, foam along the shore. `view` is { x0, y0, x1, y1 } in world units.
+ * Ambient emitters, only inside the camera's view: steam and embers off the crater, smoke from the chimneys,
+ * fireflies in the forest at night, foam along the shore. `view` is { x0, y0, x1, y1 } in world units.
  */
+// Chimneys that smoke all day: the chapel's nave, the quarry office's stove and the garage vent.
+const VENTS = [[1687, 1587, 5], [1290, 2397, 3.5], [1468, 2522, 2.5]];
+
 export function updateAmbient(particles, world, view, light, time, dt) {
   const rng = particles.rng;
   const inView = (x, y, pad) => x > view.x0 - pad && x < view.x1 + pad && y > view.y0 - pad && y < view.y1 + pad;
+  for (const [x, y, rate] of VENTS) {
+    if (inView(x, y, 80) && rng() < dt * rate) emit(particles, 'smoke', x, y, { speed: 3, jitter: 2 });
+  }
   if (inView(CRATER.x, CRATER.y, 260)) {
     if (rng() < dt * 9) {
       const a = rng() * Math.PI * 2;
@@ -132,7 +138,7 @@ export function drawParticles(ctx, particles, light) {
         ctx.fill();
         break;
       case 'truck-dust':
-        ctx.fillStyle = rgba(188, 168, 128, 0.5 * fade);
+        ctx.fillStyle = rgba(240, 232, 212, 0.66 * fade);
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (0.5 + t), 0, Math.PI * 2);
         ctx.fill();
@@ -150,9 +156,9 @@ export function drawParticles(ctx, particles, light) {
         ctx.fill();
         break;
       case 'steam':
-        ctx.fillStyle = rgba(236, 236, 230, 0.35 * fade);
+        ctx.fillStyle = rgba(236, 236, 230, 0.26 * fade);
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 + t * 1.5), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (1 + t), 0, Math.PI * 2);
         ctx.fill();
         break;
       case 'firefly': {
@@ -176,9 +182,9 @@ export function drawParticles(ctx, particles, light) {
         ctx.fill();
         break;
       case 'smoke':
-        ctx.fillStyle = rgba(90, 90, 90, 0.4 * fade);
+        ctx.fillStyle = rgba(222, 218, 212, 0.32 * fade);
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 + t), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (1 + t * 2.2), 0, Math.PI * 2);
         ctx.fill();
         break;
       default:

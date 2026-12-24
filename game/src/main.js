@@ -6,7 +6,6 @@ import { initAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { applyPose, POSE_NAMES } from './poses.js';
 import { lightParams } from './time.js';
-import { emit } from './particles.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -26,7 +25,6 @@ resize();
 window.addEventListener('resize', resize);
 
 const state = createGame({ seed, shot });
-state.particleApi = { emit };
 state.view = view;
 if (shot && POSE_NAMES.includes(shot)) applyPose(state, shot);
 const input = createInput(window);

@@ -1,10 +1,13 @@
 // tests/run.mjs — logic tests for ASHEN VALE that need no browser: the world is deterministic, every road is
 // drivable by the pickup and walkable on foot, the river is only crossable by truck on the bridge, routes reach
-// every landmark, the task chain completes in order, and the clock behaves. Run: node tests/run.mjs
+// every landmark, every interactable and waystone can be walked to, the task chain completes in order and the
+// journal matches what the poses show, the compass maths holds, the clock behaves. Run: node tests/run.mjs
 import assert from 'node:assert/strict';
-import { buildWorld, isBlocked, isRiver, isOnBridge, landmarkById, interactableById } from '../game/src/world.js';
+import { INTERACT } from '../game/src/constants.js';
+import { buildWorld, isBlocked, isRiver, isOnBridge, isSea, landmarkById, interactableById, nearestRoadDistance, elevationAt, heightAt } from '../game/src/world.js';
 import { buildRoadGraph, findRoute, routeAhead, routeLength, routeNeedsFord } from '../game/src/map.js';
-import { createQuestState, currentObjective, completeObjective, isChainComplete } from '../game/src/quests.js';
+import { createQuestState, currentObjective, completeObjective, isChainComplete, logForStep } from '../game/src/quests.js';
+import { compassOffset, COMPASS_HALF } from '../game/src/render-hud.js';
 import { lightParams, createTime, advanceTime } from '../game/src/time.js';
 import { updateOnFoot } from '../game/src/player.js';
 import { createTruck, updateTruck } from '../game/src/vehicles.js';
@@ -96,7 +99,8 @@ test('the task chain completes in order and lights the signal on the way', () =>
   assert.ok(q.keys && q.signalLit);
   assert.ok(isChainComplete(q));
   assert.equal(q.completed, 5);
-  assert.equal(q.log.length, 11);
+  // Two opening lines, six objective lines, four task intros that open tasks 2 to 5.
+  assert.equal(q.log.length, 2 + 6 + 4);
 });
 
 test('walking moves the player and keeps them out of the sea', () => {
@@ -150,5 +154,93 @@ test('the clock is deterministic and wraps at midnight', () => {
   for (let i = 0; i < 300; i++) advanceTime(t, 1 / 60);
   assert.equal(t.day, 2);
   assert.ok(t.hour > 0 && t.hour < 0.5);
+});
+
+test('twelve waystones stand on open ground a short detour from a road or trail, and a walker can reach every one', () => {
+  assert.equal(world.waystones.length, 12);
+  for (const s of world.waystones) {
+    assert.ok(!isBlocked(world, s.x, s.y, 'foot'), `${s.id} stands on open ground`);
+    assert.ok(!isRiver(world, s.x, s.y) && !isSea(world, s.x, s.y), `${s.id} is dry`);
+    assert.ok(nearestRoadDistance(world, s.x, s.y, true) < 420, `${s.id} is a short detour`);
+  }
+  // Flood fill from the opening position over an 8-unit grid: a forest may look closed, but never be a wall.
+  const n = 400;
+  const reached = new Uint8Array(n * n);
+  const queue = [Math.floor(1762 / 8) * n + Math.floor(1712 / 8)];
+  reached[queue[0]] = 1;
+  for (let head = 0; head < queue.length; head++) {
+    const cx = queue[head] % n;
+    const cy = Math.floor(queue[head] / n);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= n || ny >= n || reached[ny * n + nx]) continue;
+      if (isBlocked(world, nx * 8 + 4, ny * 8 + 4, 'foot')) continue;
+      reached[ny * n + nx] = 1;
+      queue.push(ny * n + nx);
+    }
+  }
+  const near = (x, y) => {
+    const cx = Math.floor(x / 8);
+    const cy = Math.floor(y / 8);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (reached[(cy + j) * n + cx + i]) return true;
+    return false;
+  };
+  for (const s of world.waystones) assert.ok(near(s.x, s.y), `walk from the chapel to ${s.id}`);
+  for (const spot of world.interactables) assert.ok(near(spot.x, spot.y), `walk from the chapel to ${spot.id}`);
+});
+
+test('the pickup can pull up within reach of every interactable', () => {
+  for (const spot of world.interactables) {
+    let close = false;
+    for (let r = 24; r <= INTERACT.range + 16 && !close; r += 8) {
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 12) {
+        if (!isBlocked(world, spot.x + Math.cos(a) * r, spot.y + Math.sin(a) * r, 'truck')) {
+          close = true;
+          break;
+        }
+      }
+    }
+    assert.ok(close, `the pickup reaches ${spot.id}`);
+  }
+});
+
+test('the ground has relief: the crater rim stands far above the chapel, the lighthouse stands by the sea', () => {
+  const rim = elevationAt(world, 2440, 1250);
+  const chapel = elevationAt(world, 1660, 1690);
+  assert.ok(rim > chapel + 60, `rim ${rim.toFixed(0)} m vs chapel ${chapel.toFixed(0)} m`);
+  assert.ok(chapel > 30, 'the Vale sits above the shore');
+  assert.ok(elevationAt(world, 560, 2520) < 8, 'the lighthouse is at the water');
+  assert.ok(heightAt(world, 2560, 1140) < 0, 'the crater is a bowl');
+  assert.equal(heightAt(world, 1234, 2345), heightAt(buildWorld(), 1234, 2345));
+});
+
+test('the journal the poses show is the journal the chain writes', () => {
+  const q = createQuestState();
+  for (let step = 0; step <= 6; step++) {
+    assert.deepEqual(q.log, logForStep(step));
+    completeObjective(q);
+  }
+});
+
+test('the compass keeps what is ahead of you and drops what is behind', () => {
+  assert.equal(compassOffset(1, 1), 0);
+  assert.ok(Math.abs(compassOffset(1 + COMPASS_HALF / 2, 1) - 0.5) < 1e-9);
+  assert.equal(compassOffset(1 + Math.PI, 1), null);
+  // A turn of sixty degrees reads the same on either side of the ±π seam.
+  const sixty = (Math.PI / 3) / COMPASS_HALF;
+  assert.ok(Math.abs(compassOffset(Math.PI + Math.PI / 3, Math.PI) - sixty) < 1e-9);
+  assert.ok(Math.abs(compassOffset(-Math.PI + Math.PI / 3, -Math.PI) - sixty) < 1e-9);
+});
+
+test('a dead stop against a landmark reports the hit, and the pickup bounces', () => {
+  const truck = createTruck(560, 2568, -Math.PI / 2);
+  truck.occupied = true;
+  truck.speed = 200;
+  const input = { held: new Set(), pressed: new Set() };
+  let result = { hit: 0 };
+  for (let i = 0; i < 12 && !result.hit; i++) result = updateTruck(truck, input, 1 / 60, world, lightParams(12));
+  assert.ok(result.hit > 100, 'the impact carries the speed it was driven at');
+  assert.ok(Math.abs(truck.speed) < 60, 'and the pickup rebounds slowly');
 });
 console.log(`\n${passed} tests passed`);

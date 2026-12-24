@@ -1,9 +1,10 @@
-// render-hud.js — what the player reads: the quest tracker, the minimap, the clock and mode panel, the
-// interaction prompt, the controls hint, the off-screen objective arrow, the route chevrons on the ground, the
-// big map (parchment, regions, landmarks, route, waypoint), the journal, the completion banner and the haze.
-import { COLORS, FONT } from './constants.js';
-import { landmarkById } from './world.js';
-import { trackerText, currentQuest, currentObjective, isChainComplete, QUESTS } from './quests.js';
+// render-hud.js — what the player reads: the quest tracker (with region, landmarks, waystones and elevation), the
+// compass strip, the minimap, the clock and mode panel, the interaction prompt, the controls hint, the off-screen
+// objective arrow, the route chevrons on the ground, the big map (parchment, relief, landmarks, waystones, route,
+// waypoint), the journal, the discovery and region toasts, the dialogue panel, the completion banner and the haze.
+import { COLORS, FONT, REGIONS, WAYSTONE } from './constants.js';
+import { landmarkById, regionAt, elevationAt } from './world.js';
+import { trackerText, currentQuest, currentObjective, isChainComplete, QUESTS, OBJECTIVES } from './quests.js';
 import { objectivePosition } from './quest-data.js';
 import { bearingLabel } from './map.js';
 import { truckKmh } from './vehicles.js';
@@ -171,6 +172,133 @@ export function hudCenterX(state, view) {
   return view.w / 2;
 }
 
+// ---- compass, toasts, dialogue ------------------------------------------------------------------------------------
+
+const COMPASS_POINTS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+export const COMPASS_HALF = Math.PI * 0.42;
+
+/** Where a bearing sits on a heading-up compass: −1 at its left edge, 1 at its right, null when outside it. */
+export function compassOffset(bearing, heading) {
+  const off = Math.atan2(Math.sin(bearing - heading), Math.cos(bearing - heading));
+  return Math.abs(off) <= COMPASS_HALF ? off / COMPASS_HALF : null;
+}
+
+/** The strip along the top: the eight points about the way you face, every landmark and sleeping waystone in
+ * view of it, and the gold diamond of the current target. */
+export function drawCompass(ctx, state, view) {
+  if (state.mapOpen || state.journalOpen) return;
+  const w = 352;
+  const h = 48;
+  const cx = view.w / 2 + 30;
+  const x0 = cx - w / 2;
+  const y0 = 10;
+  const heading = state.player.mode === 'truck' ? state.truck.heading : state.player.heading;
+  const px = state.player.x;
+  const py = state.player.y;
+  panel(ctx, x0, y0, w, h, 15);
+  for (let i = 0; i < 16; i++) {
+    const at = compassOffset((i * Math.PI) / 8, heading);
+    if (at === null) continue;
+    const x = cx + at * (w / 2 - 16);
+    const major = i % 2 === 0;
+    ctx.fillStyle = major ? COLORS.text : 'rgba(244,234,212,0.45)';
+    ctx.fillRect(x - 0.75, y0 + 18, major ? 1.5 : 1, major ? 6 : 4);
+    if (major) label(ctx, COMPASS_POINTS[i / 2], x, y0 + 14, 12, i === 12 ? COLORS.accent : COLORS.text, { weight: '700', align: 'center' });
+  }
+  const marks = [];
+  for (const l of state.world.landmarks) {
+    const known = state.discovered.has(l.id);
+    if (known || Math.hypot(l.x - px, l.y - py) < 760) marks.push({ angle: Math.atan2(l.y - py, l.x - px), icon: l.icon, known });
+  }
+  for (const s of state.world.waystones) {
+    if (!state.waystones.has(s.id)) marks.push({ angle: Math.atan2(s.y - py, s.x - px), dot: true });
+  }
+  for (const m of marks) {
+    const at = compassOffset(m.angle, heading);
+    if (at === null) continue;
+    const x = cx + at * (w / 2 - 16);
+    if (m.dot) {
+      ctx.fillStyle = COLORS.waystone;
+      ctx.beginPath();
+      ctx.moveTo(x, y0 + 28);
+      ctx.lineTo(x + 3.5, y0 + 33);
+      ctx.lineTo(x, y0 + 38);
+      ctx.lineTo(x - 3.5, y0 + 33);
+      ctx.fill();
+    } else if (m.known) drawIcon(ctx, m.icon, x, y0 + 33, 4.5, COLORS.text);
+    else label(ctx, '?', x, y0 + 38, 13, COLORS.locked, { weight: '700', align: 'center' });
+  }
+  const target = currentTarget(state);
+  if (target) {
+    const at = compassOffset(Math.atan2(target.y - py, target.x - px), heading);
+    if (at !== null) {
+      const x = cx + at * (w / 2 - 16);
+      ctx.fillStyle = COLORS.accent;
+      ctx.beginPath();
+      ctx.moveTo(x, y0 + 25);
+      ctx.lineTo(x + 5.5, y0 + 33);
+      ctx.lineTo(x, y0 + 41);
+      ctx.lineTo(x - 5.5, y0 + 33);
+      ctx.fill();
+      ctx.strokeStyle = '#3a2a12';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  ctx.fillStyle = COLORS.accent;
+  ctx.beginPath();
+  ctx.moveTo(cx - 5, y0 - 1);
+  ctx.lineTo(cx + 5, y0 - 1);
+  ctx.lineTo(cx, y0 + 6);
+  ctx.fill();
+  const degrees = Math.round(((heading * 180) / Math.PI + 90 + 360) % 360);
+  label(ctx, `${bearingLabel(Math.cos(heading), Math.sin(heading))} ${degrees}°`, x0 + w + 12, y0 + 28, 13, COLORS.accent, { weight: '700' });
+}
+
+/** A toast under the compass: a discovery, a waystone awakened, or the region you have just walked into. */
+export function drawToast(ctx, state, view) {
+  const t = state.toast;
+  if (!t || state.mapOpen || state.journalOpen || state.toastTime > 4.6) return;
+  const time = state.toastTime;
+  const alpha = time < 0.3 ? time / 0.3 : time > 3.9 ? 1 - (time - 3.9) / 0.7 : 1;
+  const cx = view.w / 2 + 30;
+  // Below the compass, and lower still while the completion banner holds the same band.
+  const y = state.banner && state.bannerTime < 4.6 ? 232 : 84;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, alpha);
+  ctx.fillStyle = 'rgba(24,20,16,0.6)';
+  rrect(ctx, cx - 220, y - 20, 440, t.sub ? 96 : 74, 14);
+  ctx.fill();
+  ctx.strokeStyle = COLORS.panelEdge;
+  ctx.stroke();
+  label(ctx, t.eyebrow, cx, y, 12, COLORS.accent, { weight: '700', align: 'center', spacing: 3 });
+  label(ctx, t.title, cx, y + 30, 26, COLORS.text, { weight: '700', align: 'center', font: FONT.map });
+  ctx.strokeStyle = 'rgba(255,213,140,0.4)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx - 110, y + 41);
+  ctx.lineTo(cx + 110, y + 41);
+  ctx.stroke();
+  if (t.sub) label(ctx, t.sub, cx, y + 61, 13, COLORS.dim, { align: 'center' });
+  ctx.restore();
+}
+
+/** Who spoke and what they said, above the interaction prompt. */
+export function drawDialogue(ctx, state, view, centerX) {
+  const d = state.dialogue;
+  if (!d || state.mapOpen || state.dialogueTime > 7) return;
+  setFont(ctx, 15);
+  const lines = wrap(ctx, d.text, 556).slice(0, 2);
+  const w = 600;
+  const h = (d.who ? 46 : 22) + lines.length * 20;
+  const x = centerX - w / 2;
+  // Above the interaction prompt, or above the controls hint when no prompt is showing.
+  const y = view.h - 24 - (state.prompt && !state.journalOpen ? 58 : 46) - h;
+  panel(ctx, x, y, w, h, 12);
+  lines.forEach((l, i) => label(ctx, l, x + 20, y + (d.who ? 44 : 24) + i * 20, 15, COLORS.text));
+  if (d.who) label(ctx, d.who, x + 20, y + 23, 12, COLORS.accent, { weight: '700', spacing: 2 });
+}
+
 // ---- tracker, clock, prompt --------------------------------------------------------------------------------------
 
 function currentTarget(state) {
@@ -200,7 +328,7 @@ export function drawQuestTracker(ctx, state, view) {
   const target = currentTarget(state);
   const x = 24;
   const y = 24;
-  const w = 440;
+  const w = 416;
   setFont(ctx, 14);
   const lines = wrap(ctx, t.objective, w - 32);
   const h = 58 + lines.length * 18 + 26;
@@ -228,7 +356,9 @@ export function drawQuestTracker(ctx, state, view) {
   }
   const found = state.discovered.size;
   panel(ctx, x, nextY, w, 30);
-  label(ctx, `ASHEN VALE · Day ${state.time.day} · Landmarks ${found} / 8`, x + 16, nextY + 20, 12, COLORS.dim, { weight: '600', spacing: 1 });
+  const region = REGIONS.find((r) => r.id === regionAt(state.world, state.player.x, state.player.y));
+  const elev = Math.round(elevationAt(state.world, state.player.x, state.player.y));
+  label(ctx, `${region.name.toUpperCase()} · ${found}/8 landmarks · ${state.waystones.size}/${WAYSTONE.total} waystones · ${elev} m`, x + 16, nextY + 20, 11, COLORS.dim, { weight: '600' });
 }
 
 export function drawClockPanel(ctx, state, view, light) {
@@ -247,11 +377,12 @@ export function drawClockPanel(ctx, state, view, light) {
   if (driving) {
     const kmh = truckKmh(state.truck);
     label(ctx, `PICKUP · ${kmh} km/h`, x + 16, y + 82, 14, COLORS.text, { weight: '700' });
+    // The speed bar sits at the end of the time row, clear of the speed and lights line.
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    rrect(ctx, x + 150, y + 72, 94, 8, 4);
+    rrect(ctx, x + 176, y + 50, 68, 7, 3.5);
     ctx.fill();
     ctx.fillStyle = COLORS.accent;
-    rrect(ctx, x + 150, y + 72, Math.min(94, (kmh / 135) * 94), 8, 4);
+    rrect(ctx, x + 176, y + 50, Math.min(68, (kmh / 135) * 68), 7, 3.5);
     ctx.fill();
     label(ctx, state.truck.lightsOn ? 'lights on' : 'lights off', x + w - 16, y + 82, 12, COLORS.dim, { align: 'right' });
   } else {
@@ -439,7 +570,7 @@ export function drawMinimap(ctx, state, view) {
 // ---- big map ------------------------------------------------------------------------------------------------------
 
 export function mapGeometry(view) {
-  const panel = { x: view.w - MAP_PANEL.w - 32, y: 50, w: MAP_PANEL.w, h: MAP_PANEL.h };
+  const panel = { x: view.w - MAP_PANEL.w - 32, y: 32, w: MAP_PANEL.w, h: MAP_PANEL.h };
   const map = { x: panel.x + 214, y: panel.y + 56, size: MAP_SIZE };
   return { panel, map };
 }
@@ -473,7 +604,7 @@ export function buildParchment(size) {
 
 const REGION_LABELS = [
   ['PINE FOREST', 1180, 420],
-  ['VOLCANIC RIDGE', 2560, 760],
+  ['VOLCANIC RIDGE', 2600, 900],
   ['ASHEN VALE', 1980, 1990],
   ['TIDAL COAST', 640, 2150],
 ];
@@ -483,7 +614,7 @@ export function drawBigMap(ctx, state, view) {
   const s = map.size / 3200;
   panel(ctx, p.x, p.y, p.w, p.h, 14);
   label(ctx, 'ASHEN VALE', p.x + 214, p.y + 38, 26, COLORS.text, { weight: '700', font: FONT.map });
-  label(ctx, '4 regions · 8 landmarks · 5 tasks', p.x + p.w - 20, p.y + 38, 12, COLORS.dim, { align: 'right' });
+  label(ctx, '4 regions · 8 landmarks · 5 tasks · 12 waystones', p.x + p.w - 20, p.y + 38, 12, COLORS.dim, { align: 'right' });
   ctx.save();
   ctx.strokeStyle = COLORS.panelEdge;
   ctx.lineWidth = 1;
@@ -566,6 +697,23 @@ export function drawBigMap(ctx, state, view) {
     ctx.arc(map.x + target.x * s, map.y + target.y * s, pulse, 0, Math.PI * 2);
     ctx.stroke();
     label(ctx, 'TARGET', map.x + target.x * s, map.y + target.y * s - 16, 10, COLORS.mapRoute, { weight: '700', align: 'center', spacing: 1 });
+  }
+  // Waystones: a teal diamond once awakened, an ink outline while it sleeps.
+  ctx.lineWidth = 1.2;
+  for (const st of state.world.waystones) {
+    const wx = map.x + st.x * s;
+    const wy = map.y + st.y * s;
+    const awake = state.waystones.has(st.id);
+    ctx.fillStyle = awake ? COLORS.waystone : 'rgba(232,220,189,0.6)';
+    ctx.strokeStyle = awake ? '#1f6f66' : 'rgba(74,58,42,0.6)';
+    ctx.beginPath();
+    ctx.moveTo(wx, wy - 4.5);
+    ctx.lineTo(wx + 4.5, wy);
+    ctx.lineTo(wx, wy + 4.5);
+    ctx.lineTo(wx - 4.5, wy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
   if (state.waypoint) {
     const wx = map.x + state.waypoint.x * s;
@@ -668,7 +816,21 @@ export function drawBigMap(ctx, state, view) {
   ctx.setLineDash([]);
   const routeM = state.routeLength ?? 0;
   label(ctx, state.route ? `${distanceLabel(routeM)} by road` : 'no route', lx + 32, ly, 12, COLORS.text);
-  ly += 20;
+  ly += 22;
+  ctx.fillStyle = COLORS.waystone;
+  ctx.strokeStyle = '#1f6f66';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(lx + 6, ly - 11);
+  ctx.lineTo(lx + 11, ly - 6);
+  ctx.lineTo(lx + 6, ly - 1);
+  ctx.lineTo(lx + 1, ly - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  label(ctx, `${state.waystones.size} / ${WAYSTONE.total} waystones`, lx + 20, ly - 2, 12, COLORS.text);
+  label(ctx, 'Walk to a grey stone to wake it', lx, ly + 14, 11, COLORS.dim);
+  ly += 34;
   label(ctx, state.player.mode === 'truck' ? 'Truck: roads only, use the bridge' : 'On foot: trails and fords are open', lx, ly, 11, COLORS.dim);
   label(ctx, 'Click the map to set a waypoint · Esc clears it · M closes', p.x + 214, p.y + p.h - 14, 12, COLORS.dim);
 }
@@ -761,18 +923,11 @@ export function drawJournal(ctx, state, view, light) {
 }
 
 function objectiveForQuest(state, questIndex) {
-  const step = state.quests.step;
-  const table = [
-    ['Fetch the sealed letter from the quarry office', 'Take the pickup keys from the quarry garage'],
-    ['Bring the countersign to the miller at the Windmill'],
-    ['Repair the signal lamp on the railway bridge'],
-    ['Take a water reading at the crater shore'],
-    ['Deliver the reading to the Keeper of the Colossus'],
-  ];
   const objective = currentObjective(state.quests);
   if (objective && objective.quest === questIndex) return objective.objective;
   if (state.quests.status[questIndex] === 'done') return 'Complete.';
-  return (table[questIndex] ?? [''])[Math.min(step, table[questIndex].length - 1)] ?? '';
+  const first = OBJECTIVES.find((o) => o.quest === questIndex);
+  return first ? first.objective : '';
 }
 
 function easeOut(t) {
@@ -785,11 +940,13 @@ export function drawBanner(ctx, state, view, centerX) {
   if (t > 4.6) return;
   const slide = t < 0.45 ? (1 - easeOut(t / 0.45)) * -130 : 0;
   const alpha = t > 3.9 ? Math.max(0, 1 - (t - 3.9) / 0.7) : 1;
-  const w = state.journalOpen ? 460 : 540;
+  // Clear of the quest tracker on the left (which ends at 440), or of the journal when that is open.
+  const w = state.journalOpen ? 460 : 400;
   const h = 104;
   const cx = state.journalOpen ? (592 + 1076) / 2 : centerX;
   const x = cx - w / 2;
-  const y = 110 + slide;
+  // With the journal open there is no compass above it, so the banner rides at the very top.
+  const y = (state.journalOpen ? 24 : 110) + slide;
   ctx.save();
   ctx.globalAlpha = alpha;
   panel(ctx, x, y, w, h, 14);

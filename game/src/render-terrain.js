@@ -1,8 +1,9 @@
 // render-terrain.js — paints the whole ground once into an offscreen layer at half resolution: blended region
-// tones with grain, the sea and sand, the river, the crater, roads, the railway, trails, the quarry terraces and
-// the yards under the landmarks. The frame then draws the visible slice of this layer.
-import { RIVER, CRATER, ROAD, RAIL, TRAIL } from './constants.js';
-import { terrainColorAt } from './world.js';
+// tones with grain, hillshade from the height field (steep ground shows rock, the high volcano pales to ash), the
+// sea and sand, the river, the crater, roads, the railway, trails, the quarry terraces and the yards under the
+// landmarks. The frame then draws the visible slice of this layer.
+import { RIVER, CRATER, ROAD, RAIL, TRAIL, LANDMARK_SCALE } from './constants.js';
+import { terrainColorAt, coastX, elevationAt } from './world.js';
 
 const TERRAIN_SCALE = 0.5;
 
@@ -37,11 +38,41 @@ function offsetPolyline(points, offset) {
   return out;
 }
 
+function clamp255(v) {
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+/** The ground tone at a point with the light of the height field on it: lit from the north-west, rock on steep
+ * slopes, pale ash high on the volcano. */
+function shadedGround(world, x, y) {
+  const c = terrainColorAt(world, x, y);
+  if (x < coastX(world, y)) return c;
+  const cell = 8;
+  const h = elevationAt(world, x, y);
+  const hx = elevationAt(world, x + cell, y) - elevationAt(world, x - cell, y);
+  const hy = elevationAt(world, x, y + cell) - elevationAt(world, x, y - cell);
+  const k = Math.min(1.28, Math.max(0.72, 1 + (hx + hy) * 0.026));
+  const rock = Math.min(0.5, Math.max(0, Math.hypot(hx, hy) / (cell * 2) - 0.42) * 1.1);
+  const ash = Math.min(0.45, Math.max(0, (h - 150) / 200));
+  const out = [c[0] * k, c[1] * k, c[2] * k];
+  if (rock > 0) {
+    out[0] += (92 - out[0]) * rock;
+    out[1] += (84 - out[1]) * rock;
+    out[2] += (80 - out[2]) * rock;
+  }
+  if (ash > 0) {
+    out[0] += (184 - out[0]) * ash;
+    out[1] += (178 - out[1]) * ash;
+    out[2] += (172 - out[2]) * ash;
+  }
+  return out;
+}
+
 function drawGroundCells(ctx, world, scale) {
   const cell = 8;
   for (let y = 0; y < world.height; y += cell) {
     for (let x = 0; x < world.width; x += cell) {
-      const c = terrainColorAt(world, x + cell / 2, y + cell / 2);
+      const c = shadedGround(world, x + cell / 2, y + cell / 2);
       ctx.fillStyle = rgb(c);
       ctx.fillRect(x * scale, y * scale, cell * scale + 0.6, cell * scale + 0.6);
     }
@@ -137,7 +168,7 @@ function drawLandmarkYards(ctx, world, scale) {
     if (landmark.id === 'crater' || landmark.id === 'bridge') continue;
     ctx.fillStyle = 'rgba(214,198,152,0.32)';
     ctx.beginPath();
-    ctx.arc(landmark.x * scale, landmark.y * scale, 54 * scale, 0, Math.PI * 2);
+    ctx.arc(landmark.x * scale, landmark.y * scale, 54 * (LANDMARK_SCALE[landmark.id] ?? 1) * scale, 0, Math.PI * 2);
     ctx.fill();
   }
 }

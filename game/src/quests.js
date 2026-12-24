@@ -9,7 +9,7 @@ export function createQuestState() {
     step: 0,
     keys: false,
     signalLit: false,
-    log: ['Day 1. You arrive at Vale Chapel with an empty journal and a whole valley ahead.'],
+    log: [ARRIVAL, QUESTS[0].intro],
     status: QUESTS.map((q, i) => (i === 0 ? 'active' : 'locked')),
     completed: 0,
   };
@@ -64,6 +64,19 @@ export function completeObjective(state) {
 /** A discovery (bell, lighthouse, telescope) adds a journal line and marks the landmark found. */
 export function logDiscovery(state, text) {
   state.log.push(text);
+}
+
+export const ARRIVAL = 'Day 1. You arrive at Vale Chapel with an empty journal and a whole valley ahead.';
+
+/** The journal a runner has after finishing `step` objectives: every line completeObjective writes along the way. */
+export function logForStep(step) {
+  const log = [ARRIVAL, QUESTS[0].intro];
+  for (let i = 0; i < step && i < OBJECTIVES.length; i++) {
+    log.push(OBJECTIVES[i].done);
+    const next = OBJECTIVES[i + 1];
+    if (next && next.quest !== OBJECTIVES[i].quest) log.push(QUESTS[next.quest].intro);
+  }
+  return log;
 }
 
 /** The tracker line: objective text plus the hint of the quest it belongs to. */

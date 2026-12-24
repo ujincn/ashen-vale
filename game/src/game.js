@@ -1,8 +1,9 @@
 // game.js — the state of a run and its fixed-step update: time, input routing (map, journal, lights, horn),
-// movement on foot or in the pickup, interactions with E, discovery of landmarks, the route to the objective,
-// the camera, particles, the completion banner and the audio beds.
-import { CAMERA, INTERACT, DISCOVER_RANGE, TRUCK } from './constants.js';
-import { buildWorld, isBlocked } from './world.js';
+// movement on foot or in the pickup, interactions with E and who says what, discovery of landmarks and the
+// waking of waystones, the region you walk into, the route to the objective, the camera, particles, the
+// completion banner and the audio beds.
+import { CAMERA, INTERACT, DISCOVER_RANGE, TRUCK, WAYSTONE, REGIONS } from './constants.js';
+import { buildWorld, isBlocked, regionAt } from './world.js';
 import { buildRoadGraph, findRoute, routeAhead, routeLength, routeNeedsFord, setWaypoint, clearWaypoint } from './map.js';
 import { createQuestState, currentObjective, completeObjective, logDiscovery } from './quests.js';
 import { objectivePosition, DISCOVERIES } from './quest-data.js';
@@ -39,6 +40,17 @@ const ACTIONS = {
   'observatory-scope': 'Look through the telescope',
 };
 
+// Who the dialogue panel names when a task moves or a flavour line is spoken.
+const SPEAKERS = { 'quarry-letter': 'THE FOREMAN', 'quarry-keys': 'THE FOREMAN', 'windmill-miller': 'THE MILLER', 'colossus-keeper': 'THE KEEPER' };
+
+// One line for the toast that greets you at the border of each region.
+const REGION_LINES = {
+  coast: 'Salt wind, a turning lamp and the long road to the quarry.',
+  forest: 'Pines to the horizon, and a miller who trades in countersigns.',
+  ridge: 'The mountain\'s burnt shoulder, warm underfoot.',
+  vale: 'The crossroads of the Vale: chapel bells and the old railway.',
+};
+
 export function createGame({ seed, shot = null } = {}) {
   const world = buildWorld(seed);
   const player = createPlayer(START.x, START.y);
@@ -69,6 +81,13 @@ export function createGame({ seed, shot = null } = {}) {
     banner: null,
     bannerTime: 99,
     prompt: null,
+    toast: null,
+    toastTime: 99,
+    dialogue: null,
+    dialogueTime: 99,
+    shake: 0,
+    waystones: new Set(),
+    region: regionAt(world, START.x, START.y),
     discovered: new Set(['chapel']),
     seen: new Set(),
     graph: buildRoadGraph(world),
@@ -130,6 +149,18 @@ function placeBesideTruck(state) {
   player.y = truck.y + 40;
 }
 
+/** The speaker's line in the dialogue panel above the prompt. An empty `who` is narration. */
+function say(state, who, text) {
+  state.dialogue = { who, text };
+  state.dialogueTime = 0;
+}
+
+/** The toast under the compass: a discovery, a waystone awakened, or a region crossed into. */
+function announce(state, eyebrow, title, sub = '') {
+  state.toast = { eyebrow, title, sub };
+  state.toastTime = 0;
+}
+
 export function interact(state, target) {
   const { quests, player, truck } = state;
   if (target.kind === 'truck') {
@@ -146,6 +177,7 @@ export function interact(state, target) {
       if (!state.seen.has('locked')) {
         state.seen.add('locked');
         logDiscovery(quests, 'The pickup is locked. The foreman keeps the keys.');
+        say(state, '', 'The pickup is locked. The foreman keeps the keys.');
       }
       playSound(state.audio, 'door');
       return;
@@ -170,6 +202,7 @@ export function interact(state, target) {
     } else {
       playSound(state.audio, 'objective');
     }
+    say(state, SPEAKERS[target.id] ?? '', event.text);
     state.events.push(event.kind);
     recomputeRoute(state);
     return;
@@ -179,12 +212,14 @@ export function interact(state, target) {
     if (!state.seen.has(once)) {
       state.seen.add(once);
       logDiscovery(quests, DISCOVERIES[target.id]);
+      say(state, '', DISCOVERIES[target.id]);
     }
     playSound(state.audio, target.id === 'chapel-bell' ? 'bell' : 'click');
     return;
   }
   if (FLAVOR[target.id]) {
     const once = `flavor:${target.id}`;
+    say(state, SPEAKERS[target.id] ?? '', FLAVOR[target.id]);
     if (!state.seen.has(once)) {
       state.seen.add(once);
       logDiscovery(quests, FLAVOR[target.id]);
@@ -217,7 +252,8 @@ export function recomputeRoute(state) {
 function cameraTarget(state) {
   const { player, truck, view } = state;
   const driving = player.mode === 'truck';
-  const targetZoom = state.mapOpen ? CAMERA.mapZoom : driving ? CAMERA.truckZoom : CAMERA.footZoom;
+  // The faster the pickup rolls, the further the camera frames the road ahead.
+  const targetZoom = state.mapOpen ? CAMERA.mapZoom : driving ? CAMERA.truckZoom - CAMERA.speedZoom * Math.min(1, Math.abs(truck.speed) / TRUCK.maxSpeed) : CAMERA.footZoom;
   let tx = player.x;
   let ty = player.y;
   if (driving) {
@@ -226,7 +262,11 @@ function cameraTarget(state) {
   }
   let centerX = view.w / 2;
   if (state.mapOpen) centerX = (view.w - 760 - 32) / 2;
-  else if (state.journalOpen) centerX = (32 + 560 + view.w) / 2;
+  else if (state.journalOpen) {
+    // With the journal open the walker sits low in the free half, so the landmark in front rises clear of it.
+    centerX = (32 + 560 + view.w) / 2;
+    ty -= CAMERA.journalLift / targetZoom;
+  }
   tx -= (centerX - view.w / 2) / targetZoom;
   return { x: tx, y: ty, zoom: targetZoom };
 }
@@ -315,6 +355,11 @@ export function update(state, input, dt) {
       player.heading = truck.heading;
       if (result.dust) emitTruckDust(state);
       if (result.skid && (state.skidTick = (state.skidTick ?? 0) + 1) % 4 === 0) playSound(state.audio, 'skid');
+      // A dead stop against a tree or a wall shakes the world in proportion to the speed you brought.
+      if (result.hit) {
+        state.shake = Math.min(9, 3 + result.hit / 40);
+        playSound(state.audio, 'crash');
+      }
     }
     if (!truck.occupied) {
       const result = updateTruck(truck, input, dt, world, light);
@@ -339,9 +384,34 @@ export function update(state, input, dt) {
     if (Math.hypot(l.x - player.x, l.y - player.y) < DISCOVER_RANGE) {
       state.discovered.add(l.id);
       logDiscovery(state.quests, `Found: ${l.name}. ${l.blurb}`);
+      announce(state, 'DISCOVERED', l.name.toUpperCase(), l.blurb);
       playSound(state.audio, 'pickup');
     }
   }
+  for (const s of world.waystones) {
+    if (state.waystones.has(s.id)) continue;
+    if (Math.hypot(s.x - player.x, s.y - player.y) < WAYSTONE.range) {
+      state.waystones.add(s.id);
+      logDiscovery(state.quests, `${s.name} wakes under your hand (${state.waystones.size} of ${WAYSTONE.total}).`);
+      announce(state, `WAYSTONE AWAKENED · ${state.waystones.size} / ${WAYSTONE.total}`, s.name.toUpperCase());
+      emit(state.particles, 'spark', s.x, s.y - 22, { count: 30, speed: 90, jitter: 6 });
+      playSound(state.audio, 'waystone');
+    }
+  }
+  const region = regionAt(world, player.x, player.y);
+  if (region !== state.region) {
+    state.region = region;
+    if (!state.freezeActors) {
+      const name = REGIONS.find((r) => r.id === region).name.toUpperCase();
+      announce(state, 'REGION', name, REGION_LINES[region]);
+    }
+  }
+  // A posed frame keeps its toast, dialogue and banner on screen for the shutter.
+  if (!state.freezeActors) {
+    state.toastTime += dt;
+    state.dialogueTime += dt;
+  }
+  state.shake *= Math.exp(-dt * 7);
 
   state.routeTimer -= dt;
   if (state.routeTimer <= 0) recomputeRoute(state);
@@ -356,7 +426,7 @@ export function update(state, input, dt) {
   updateParticles(state.particles, dt, state.time.elapsed);
   updateAmbient(state.particles, world, viewRectOf(state), light, state.time.elapsed, dt);
 
-  if (state.banner) {
+  if (state.banner && !state.freezeActors) {
     state.bannerTime += dt;
     if (state.bannerTime > 5.2) state.banner = null;
   }

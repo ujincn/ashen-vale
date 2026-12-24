@@ -96,7 +96,7 @@ function thump(audio, start, freq, duration, volume) {
   src.start(start);
 }
 
-/** Play a named sound: step, splash, door, pickup, quest, bell, horn, click, skid. */
+/** Play a named sound: step, splash, door, pickup, objective, quest, bell, horn, click, skid, crash, waystone. */
 export function playSound(audio, name) {
   if (!audio.ready) return;
   const ctx = audio.ctx;
@@ -142,6 +142,13 @@ export function playSound(audio, name) {
       break;
     case 'skid':
       thump(audio, now, 1800, 0.25, 0.1);
+      break;
+    case 'crash':
+      thump(audio, now, 220, 0.4, 0.45);
+      tone(audio, 90, now, 0.25, 'square', 0.14, -50);
+      break;
+    case 'waystone':
+      [880, 1174, 1568].forEach((f, i) => tone(audio, f, now + i * 0.09, 0.45, 'sine', 0.18));
       break;
     case 'engine-start':
       thump(audio, now, 300, 0.3, 0.3);

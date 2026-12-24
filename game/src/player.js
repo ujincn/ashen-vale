@@ -26,6 +26,9 @@ export function createPlayer(x, y) {
 
 /** Axis-separated move with sliding: try the full step, then each axis alone, so bodies glide along walls. */
 export function moveWithCollision(body, dx, dy, world, mode) {
+  // A component under a millionth of a unit is rounding, not movement: a head-on stop must still register.
+  if (Math.abs(dx) < 1e-6) dx = 0;
+  if (Math.abs(dy) < 1e-6) dy = 0;
   if (!isBlocked(world, body.x + dx, body.y + dy, mode)) {
     body.x += dx;
     body.y += dy;

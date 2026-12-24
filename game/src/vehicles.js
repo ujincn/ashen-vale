@@ -39,11 +39,13 @@ export function vacateTruck(truck) {
 
 /**
  * Advance the truck by dt. With a driver it reads the axis (W/Up forward, S/Down brake-then-reverse, A/D steer);
- * without one it rolls to a stop. Returns { dust, skid } so the game can spawn particles and sound.
+ * without one it rolls to a stop. Returns { dust, skid, hit } so the game can spawn particles and sound, and
+ * shake the world when the pickup is brought to a dead stop (hit is the speed it carried, or 0).
  */
 export function updateTruck(truck, input, dt, world, light) {
   let dust = false;
   let skid = false;
+  let hit = 0;
   if (truck.occupied) {
     const a = axis(input);
     const forward = a.y < 0 ? 1 : 0;
@@ -72,6 +74,7 @@ export function updateTruck(truck, input, dt, world, light) {
   const dy = Math.sin(truck.heading) * truck.speed * dt;
   const moved = moveWithCollision(truck, dx, dy, world, 'truck');
   if (!moved) {
+    hit = Math.abs(truck.speed) > 70 ? Math.abs(truck.speed) : 0;
     truck.speed *= -0.25;
   }
   truck.onRoad = nearestRoadDistance(world, truck.x, truck.y, false) < 18 || isOnBridge(world, truck.x, truck.y);
@@ -82,7 +85,7 @@ export function updateTruck(truck, input, dt, world, light) {
     truck.dustTimer = truck.onRoad ? 0.07 : 0.035;
     dust = true;
   }
-  return { dust, skid };
+  return { dust, skid, hit };
 }
 
 /** Where the headlights reach: the truck's front and the range of the beam. */
