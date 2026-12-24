@@ -1,0 +1,6 @@
+[
+  { "name": "1-cover-map-route.jpg", "query": "?shot=map", "shows": "Big map with the route to the quarry, quest tracker, walker and parked pickup at the chapel crossroads" },
+  { "name": "2-vehicle-bridge.jpg", "query": "?shot=vehicle", "shows": "Driving the pickup across the railway bridge at golden hour, signal lamp ahead" },
+  { "name": "3-night-headlights.jpg", "query": "?shot=night", "shows": "Night on the coast road: headlights, the lighthouse beam, the quarry lamps" },
+  { "name": "4-quest-complete.jpg", "query": "?shot=quest", "shows": "Task complete banner at the signal lamp with the journal open" }
+]

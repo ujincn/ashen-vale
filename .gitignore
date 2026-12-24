@@ -1,0 +1,12 @@
+# files that are not part of the entry
+kit/
+out/
+transcripts*.tar.gz
+.DS_Store
+*.log
+# workspace management notes from the bounty hunter, not the game
+BUILD_REPORT.md
+CHECKLIST.md
+TASK.md
+requirements.json
+DESIGN.md
