@@ -1,8 +1,8 @@
 // render-props.js — everything that stands on the ground: pines, oaks, aspens, burnt snags and undergrowth, rocks
-// and bushes, the twelve waystones, the railway's telegraph poles and signposts, and the eight landmarks drawn as
-// tall silhouettes that read from far off (lighthouse, windmill, observatory, colossus, crater post, bridge ends
-// and signal lamp, quarry buildings and crane, chapel). Each part is a drawable sorted by its base y in render.js.
-import { LANDMARK_SCALE } from './constants.js';
+// and bushes, the twelve waystones and four vistas, the railway's telegraph poles and signposts, and the twelve
+// landmarks drawn as tall silhouettes that read from far off (lighthouse, pier, windmill, lookout, observatory,
+// colossus, crater post, bridge ends and signal lamp, springs gate, quarry buildings and crane, farm, chapel). Each part is a drawable sorted by its base y in render.js.
+import { LANDMARK_SCALE, ROAD } from './constants.js';
 
 const PINE = [[38, 84, 58], [50, 108, 70], [68, 132, 84]];
 const OAK = [[70, 112, 54], [96, 144, 70], [132, 172, 92]];
@@ -43,9 +43,19 @@ function rrect(ctx, x, y, w, h, r) {
   ctx.fill();
 }
 
+/** A straight stroke with whatever strokeStyle and lineWidth are set. */
+function line(ctx, x0, y0, x1, y1) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
 function tone(c, k) {
   return `rgb(${Math.min(255, c[0] * k) | 0},${Math.min(255, c[1] * k) | 0},${Math.min(255, c[2] * k) | 0})`;
 }
+
+const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 function shadow(ctx, x, y, rx, ry, alpha = 0.28) {
   ctx.fillStyle = `rgba(18,24,18,${alpha})`;
@@ -658,6 +668,358 @@ function drawChapel(ctx, l, light) {
   ctx.fillRect(x - 41, y - 131, 8, 2);
 }
 
+// ---- the Old Pier, the Pine Lookout, the Sulfur Springs, Barlow Farm and the vistas --------------------------------
+
+/** The Old Pier's deck and posts, flat on the shallows: drawn with the ground, before anything stands on it. */
+export function drawPierDeck(ctx) {
+  ctx.fillStyle = 'rgba(16,30,36,0.3)';
+  ctx.fillRect(438, 2278, 180, 6);
+  ctx.fillStyle = '#8a6a44';
+  ctx.fillRect(436, 2254, 182, 22);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  for (let x = 440; x < 618; x += 7) ctx.fillRect(x, 2254, 1.5, 22);
+  for (let x = 446; x < 616; x += 30) {
+    shadow(ctx, x + 4, 2252, 5, 2, 0.25);
+    shadow(ctx, x + 4, 2280, 5, 2, 0.25);
+    ctx.fillStyle = '#5a4030';
+    ctx.fillRect(x - 2.5, 2246, 5, 8);
+    ctx.fillRect(x - 2.5, 2276, 5, 8);
+    ctx.fillStyle = '#3a2c22';
+    circle(ctx, x, 2248, 2.8);
+    circle(ctx, x, 2278, 2.8);
+  }
+}
+
+function drawPierHut(ctx, light) {
+  const x = 636;
+  const y = 2240;
+  shadow(ctx, x + 22, y + 4, 30, 9, 0.3);
+  ctx.fillStyle = '#8a7a62';
+  ctx.fillRect(x - 20, y - 26, 40, 26);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.fillRect(x + 6, y - 26, 14, 26);
+  ctx.fillStyle = '#5a4a3a';
+  poly(ctx, [[x - 24, y - 26], [x, y - 42], [x + 24, y - 26]]);
+  ctx.fillStyle = '#7a6a56';
+  poly(ctx, [[x - 24, y - 26], [x, y - 42], [x, y - 38], [x - 19, y - 26]]);
+  ctx.fillStyle = '#4a3a2a';
+  ctx.fillRect(x - 6, y - 16, 12, 16);
+  windowGlow(ctx, x + 10, y - 18, 9, 8, light);
+  ctx.fillStyle = '#6a5238';
+  ctx.fillRect(x - 31, y - 10, 9, 10);
+  ctx.fillRect(x - 34, y - 8, 2, 8);
+  ctx.fillRect(x + 24, y - 12, 7, 8);
+  ctx.fillStyle = '#c8b898';
+  ellipse(ctx, x + 31, y - 4, 5, 3.5);
+}
+
+function drawPierLamp(ctx, light, time) {
+  const x = 448;
+  const y = 2252;
+  shadow(ctx, x + 4, y + 2, 6, 2.5);
+  ctx.fillStyle = '#3a3430';
+  ctx.fillRect(x - 1.5, y - 40, 3, 40);
+  rrect(ctx, x - 5, y - 51, 10, 12, 2);
+  ctx.fillStyle = light.isNight ? '#ffe9a8' : '#d8d2c4';
+  ctx.fillRect(x - 3, y - 49, 6, 8);
+  if (light.isNight) {
+    ctx.fillStyle = `rgba(255,233,168,${(0.26 + 0.06 * Math.sin(time * 3)).toFixed(3)})`;
+    circle(ctx, x, y - 45, 13);
+  }
+}
+
+/** The fisher's boat, moored at the pier's end and nudging at its line. */
+function drawBoat(ctx, time) {
+  const x = 426;
+  const y = 2300 + Math.sin(time * 1.3) * 1.5;
+  ctx.strokeStyle = 'rgba(60,48,36,0.7)';
+  ctx.lineWidth = 1;
+  line(ctx, x + 22, y - 3, 446, 2281);
+  shadow(ctx, x + 14, y + 3, 22, 6, 0.3);
+  ctx.fillStyle = '#7a4a32';
+  poly(ctx, [[x - 22, y - 7], [x + 14, y - 9], [x + 24, y], [x + 14, y + 9], [x - 22, y + 7], [x - 27, y]]);
+  ctx.fillStyle = '#a8704c';
+  poly(ctx, [[x - 19, y - 4], [x + 13, y - 6], [x + 20, y], [x + 13, y + 6], [x - 19, y + 4], [x - 23, y]]);
+  ctx.fillStyle = '#5a4030';
+  ctx.fillRect(x - 10, y - 5, 3, 10);
+  ctx.fillRect(x + 2, y - 5.5, 3, 11);
+  ctx.lineWidth = 2;
+  line(ctx, x + 4, y, x + 30, y + 15);
+}
+
+/** Gulls wheeling over the shore, each on its own tilted circle, wings beating. */
+function drawGulls(ctx, item, time) {
+  for (let i = 0; i < item.count; i++) {
+    const a = time * 0.45 + (i * Math.PI * 2) / item.count;
+    const gx = item.x + Math.cos(a) * (46 + i * 9);
+    const gy = item.y - 34 - (i % 3) * 14 + Math.sin(a) * (20 + i * 4);
+    const wing = Math.sin(time * 7 + i * 1.7) * 2.4;
+    for (const [color, width] of [['rgba(40,44,52,0.55)', 2.6], ['#f4f0e6', 1.3]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(gx - 7, gy + wing);
+      ctx.quadraticCurveTo(gx - 3, gy - 1.5, gx, gy);
+      ctx.quadraticCurveTo(gx + 3, gy - 1.5, gx + 7, gy + wing);
+      ctx.stroke();
+    }
+  }
+}
+
+/** The Pine Lookout: a timber tower with splayed legs, a railed platform, a cabin and a ladder. */
+function drawLookout(ctx, item, light) {
+  const { x, y } = item;
+  shadow(ctx, x + 24, y + 6, 26, 9, 0.3);
+  ctx.strokeStyle = '#5a4030';
+  ctx.lineWidth = 3.5;
+  line(ctx, x - 16, y, x - 9, y - 74);
+  line(ctx, x + 16, y, x + 9, y - 74);
+  ctx.strokeStyle = '#4a3a2a';
+  ctx.lineWidth = 2.5;
+  line(ctx, x - 6, y + 2, x - 4, y - 74);
+  line(ctx, x + 6, y + 2, x + 4, y - 74);
+  const outer = (h) => 16 - 7 * (h / 74);
+  const inner = (h) => 6 - 2 * (h / 74);
+  ctx.lineWidth = 1.5;
+  for (const side of [-1, 1]) {
+    for (const [h0, h1] of [[6, 32], [34, 60]]) {
+      line(ctx, x + side * outer(h0), y - h0, x + side * inner(h1), y - h1);
+      line(ctx, x + side * inner(h0), y - h0, x + side * outer(h1), y - h1);
+    }
+  }
+  ctx.fillStyle = '#6a4a32';
+  ctx.fillRect(x - 24, y - 80, 48, 6);
+  ctx.fillStyle = '#4a3a2a';
+  for (let rx = -22; rx <= 22; rx += 11) ctx.fillRect(x + rx - 1, y - 92, 2, 12);
+  ctx.fillRect(x - 23, y - 93, 46, 2);
+  ctx.fillStyle = '#8a6a44';
+  ctx.fillRect(x - 15, y - 106, 30, 26);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.fillRect(x + 5, y - 106, 10, 26);
+  windowGlow(ctx, x - 7, y - 100, 9, 9, light);
+  ctx.fillStyle = '#4a3a2a';
+  poly(ctx, [[x - 19, y - 106], [x, y - 120], [x + 19, y - 106]]);
+  ctx.fillStyle = '#6a5238';
+  poly(ctx, [[x - 19, y - 106], [x, y - 120], [x, y - 116], [x - 15, y - 106]]);
+  ctx.strokeStyle = '#5a4030';
+  ctx.lineWidth = 1.5;
+  line(ctx, x + 17, y, x + 11, y - 80);
+  line(ctx, x + 23, y, x + 17, y - 80);
+  ctx.lineWidth = 1;
+  for (let h = 6; h < 78; h += 8) line(ctx, x + 14 - 6 * (h / 80), y - h, x + 20 - 6 * (h / 80), y - h);
+}
+
+/** The gate at the Sulfur Springs: two red posts, a lintel with tips turned up, a rope of paper streamers. */
+function drawSpringsGate(ctx) {
+  const x = 2726;
+  const y = 1518;
+  shadow(ctx, x + 14, y + 3, 24, 6, 0.28);
+  ctx.fillStyle = '#5a2a22';
+  ctx.fillRect(x - 18, y - 50, 6, 50);
+  ctx.fillRect(x + 12, y - 50, 6, 50);
+  ctx.fillStyle = '#7a3a2e';
+  ctx.fillRect(x - 17, y - 50, 2, 50);
+  ctx.fillRect(x + 13, y - 50, 2, 50);
+  ctx.fillStyle = '#4a221c';
+  ctx.fillRect(x - 27, y - 58, 54, 7);
+  poly(ctx, [[x - 27, y - 58], [x - 33, y - 64], [x - 27, y - 64]]);
+  poly(ctx, [[x + 27, y - 58], [x + 33, y - 64], [x + 27, y - 64]]);
+  ctx.fillRect(x - 22, y - 46, 44, 4);
+  ctx.strokeStyle = '#d8cfb8';
+  ctx.lineWidth = 1.2;
+  line(ctx, x - 12, y - 42, x + 12, y - 42);
+  ctx.fillStyle = '#e8e0cc';
+  for (const dx of [-8, -2, 4]) poly(ctx, [[x + dx, y - 42], [x + dx + 3.5, y - 42], [x + dx + 3.5, y - 34], [x + dx + 1.8, y - 36], [x + dx, y - 34]]);
+}
+
+/** A stone lantern by the springs' gate: cold by day, a warm lamp from dusk. */
+function drawStoneLantern(ctx, light, time) {
+  const x = 2690;
+  const y = 1516;
+  shadow(ctx, x + 4, y + 2, 7, 3);
+  ctx.fillStyle = '#8c8578';
+  ctx.fillRect(x - 5, y - 8, 10, 8);
+  ctx.fillRect(x - 2, y - 22, 4, 14);
+  ctx.fillStyle = '#a39b8c';
+  rrect(ctx, x - 6, y - 34, 12, 13, 1.5);
+  ctx.fillStyle = light.isNight ? '#ffd36b' : '#6a645c';
+  ctx.fillRect(x - 3.5, y - 31.5, 7, 8);
+  ctx.fillStyle = '#8c8578';
+  poly(ctx, [[x - 9, y - 34], [x, y - 42], [x + 9, y - 34]]);
+  if (light.isNight) {
+    ctx.fillStyle = `rgba(255,211,107,${(0.24 + 0.06 * Math.sin(time * 2.6)).toFixed(3)})`;
+    circle(ctx, x, y - 28, 15);
+  }
+}
+
+function drawBarn(ctx, light) {
+  const x = 1000;
+  const y = 1610;
+  shadow(ctx, x + 34, y + 6, 48, 12, 0.3);
+  ctx.fillStyle = '#a0402e';
+  ctx.fillRect(x - 34, y - 48, 68, 48);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(x + 12, y - 48, 22, 48);
+  ctx.fillStyle = '#6e4a3a';
+  poly(ctx, [[x - 38, y - 48], [x - 28, y - 66], [x, y - 76], [x + 28, y - 66], [x + 38, y - 48]]);
+  ctx.fillStyle = '#86604c';
+  poly(ctx, [[x - 38, y - 48], [x - 28, y - 66], [x, y - 76], [x, y - 72], [x - 24, y - 62], [x - 33, y - 48]]);
+  ctx.fillStyle = '#5a2a20';
+  ctx.fillRect(x - 11, y - 28, 22, 28);
+  ctx.strokeStyle = '#c8a080';
+  ctx.lineWidth = 1.2;
+  line(ctx, x - 10, y - 27, x + 10, y - 1);
+  line(ctx, x + 10, y - 27, x - 10, y - 1);
+  ctx.strokeRect(x - 11, y - 28, 22, 28);
+  windowGlow(ctx, x - 5, y - 60, 10, 9, light);
+}
+
+function drawSilo(ctx) {
+  const x = 1050;
+  const y = 1598;
+  shadow(ctx, x + 20, y + 4, 20, 7, 0.28);
+  ctx.fillStyle = '#b8ae9c';
+  ctx.fillRect(x - 14, y - 52, 28, 52);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.fillRect(x + 4, y - 52, 10, 52);
+  ctx.strokeStyle = 'rgba(90,80,70,0.5)';
+  ctx.lineWidth = 1;
+  for (let h = 10; h < 52; h += 10) line(ctx, x - 14, y - h, x + 14, y - h);
+  ctx.fillStyle = '#8e887a';
+  ellipse(ctx, x, y - 52, 14, 5);
+  ctx.fillStyle = '#a39b8c';
+  ellipse(ctx, x - 3, y - 53, 9, 3);
+}
+
+/** The farm's windpump: a slim tower and an eight-bladed fan that never stops. */
+function drawWindpump(ctx, time) {
+  const x = 930;
+  const y = 1604;
+  shadow(ctx, x + 12, y + 3, 14, 5, 0.25);
+  ctx.strokeStyle = '#7a746a';
+  ctx.lineWidth = 1.6;
+  line(ctx, x - 8, y, x - 2.5, y - 70);
+  line(ctx, x + 8, y, x + 2.5, y - 70);
+  ctx.lineWidth = 1;
+  line(ctx, x - 5.2, y - 24, x + 5.2, y - 24);
+  line(ctx, x - 6.4, y - 48, x + 6.4, y - 48);
+  line(ctx, x - 6.4, y - 24, x + 6.4, y - 48);
+  line(ctx, x + 6.4, y - 24, x - 6.4, y - 48);
+  ctx.fillStyle = '#7a746a';
+  rrect(ctx, x - 4, y - 80, 8, 12, 2);
+  ctx.save();
+  ctx.translate(x, y - 78);
+  ctx.rotate(time * 2.4);
+  ctx.fillStyle = '#9aa0a4';
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    poly(ctx, [[0, 0], [13, -1.6], [16, 0], [13, 1.6]]);
+  }
+  ctx.fillStyle = '#5a6064';
+  circle(ctx, 0, 0, 2.6);
+  ctx.restore();
+}
+
+function drawScarecrow(ctx) {
+  const x = 958;
+  const y = 1628;
+  shadow(ctx, x + 6, y + 2, 9, 3.5, 0.25);
+  ctx.fillStyle = '#5a4030';
+  ctx.fillRect(x - 1.5, y - 34, 3, 34);
+  ctx.fillRect(x - 14, y - 27, 28, 3);
+  ctx.fillStyle = '#b8a070';
+  poly(ctx, [[x - 10, y - 26], [x + 10, y - 26], [x + 7, y - 10], [x - 7, y - 10]]);
+  ctx.strokeStyle = '#d8c070';
+  ctx.lineWidth = 1;
+  line(ctx, x - 14, y - 26, x - 18, y - 22);
+  line(ctx, x + 14, y - 26, x + 18, y - 22);
+  ctx.fillStyle = '#e8dcc0';
+  circle(ctx, x, y - 34, 5.5);
+  ctx.fillStyle = '#d8c070';
+  ellipse(ctx, x, y - 37, 10, 2.6);
+  circle(ctx, x, y - 39.5, 4.5);
+  ctx.fillStyle = '#3a2a22';
+  circle(ctx, x - 2, y - 34.5, 0.9);
+  circle(ctx, x + 2, y - 34.5, 0.9);
+}
+
+/** The cider press in the farmyard: its tub, its screw, and a barrel of apples. */
+function drawCiderPress(ctx) {
+  const x = 1000;
+  const y = 1628;
+  shadow(ctx, x + 14, y + 3, 18, 5, 0.25);
+  ctx.fillStyle = '#6a4a32';
+  ctx.fillRect(x - 14, y - 26, 4, 26);
+  ctx.fillRect(x + 10, y - 26, 4, 26);
+  ctx.fillRect(x - 17, y - 28, 34, 4);
+  ctx.fillRect(x - 2, y - 26, 4, 12);
+  ctx.fillStyle = '#5a4030';
+  circle(ctx, x, y - 28, 3);
+  ctx.fillStyle = '#8a6a44';
+  ellipse(ctx, x, y - 6, 13, 7);
+  ctx.fillStyle = '#b89a5a';
+  ellipse(ctx, x, y - 7, 9, 4.5);
+  ctx.fillStyle = '#6a5238';
+  ctx.fillRect(x + 20, y - 12, 10, 12);
+  ctx.fillStyle = '#c84b31';
+  circle(ctx, x + 22.5, y - 13, 2.2);
+  circle(ctx, x + 27, y - 12.5, 2.2);
+}
+
+/** The chapel's notice board: two posts, a board of pinned papers under a little roof. */
+function drawNoticeBoard(ctx) {
+  const x = 1632;
+  const y = 1748;
+  shadow(ctx, x + 8, y + 2, 14, 4, 0.25);
+  ctx.fillStyle = '#5a4030';
+  ctx.fillRect(x - 11, y - 30, 3, 30);
+  ctx.fillRect(x + 8, y - 30, 3, 30);
+  ctx.fillStyle = '#8a6a44';
+  ctx.fillRect(x - 15, y - 40, 30, 18);
+  ctx.strokeStyle = '#6a4a32';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - 15.5, y - 40.5, 31, 19);
+  ctx.fillStyle = '#4a3a2a';
+  poly(ctx, [[x - 18, y - 40], [x, y - 47], [x + 18, y - 40]]);
+  ctx.fillStyle = '#f0e4c8';
+  ctx.fillRect(x - 11, y - 37, 8, 11);
+  ctx.fillRect(x - 1, y - 36, 10, 9);
+  ctx.fillStyle = '#b8352a';
+  circle(ctx, x - 7, y - 36, 1);
+  circle(ctx, x + 4, y - 35, 1);
+}
+
+/** A vista: a cairn and a bench. Unremarkable until the sixth waystone opens the vistas; then a ribbon marks it,
+ * gold until you have stood there and teal after. */
+function drawVista(ctx, item, state, light, time) {
+  const { x, y } = item;
+  const open = state.vistasOpen;
+  const seen = state.vistas.has(item.ref.id);
+  shadow(ctx, x + 8, y + 3, 17, 5.5, 0.25);
+  ctx.fillStyle = open ? '#8e948e' : '#7e7a72';
+  ellipse(ctx, x - 2, y - 4, 10, 6);
+  circle(ctx, x - 5, y - 11, 5.5);
+  circle(ctx, x + 2, y - 15, 4.5);
+  circle(ctx, x - 1, y - 21, 3);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  circle(ctx, x - 6, y - 12.5, 2.4);
+  circle(ctx, x + 1, y - 16.5, 1.8);
+  ctx.fillStyle = '#6a4a32';
+  ctx.fillRect(x + 12, y - 11, 18, 3.5);
+  ctx.fillRect(x + 13, y - 8, 2.5, 8);
+  ctx.fillRect(x + 27, y - 8, 2.5, 8);
+  if (open) {
+    ctx.fillStyle = '#5a4030';
+    ctx.fillRect(x - 18, y - 40, 2, 40);
+    ctx.fillStyle = seen ? '#7fe0d0' : '#ffd36b';
+    poly(ctx, [[x - 16, y - 40], [x - 3, y - 36 + Math.sin(time * 3) * 1.2], [x - 16, y - 31]]);
+    if (seen) {
+      ctx.fillStyle = `rgba(127,224,208,${(0.16 + 0.08 * Math.sin(time * 3)).toFixed(3)})`;
+      circle(ctx, x - 2, y - 14, 20);
+    }
+  }
+}
+
 /** Draw a landmark part `k` times larger about its base, so it reads from far off without moving its footing. */
 function tall(ctx, item, k, draw) {
   ctx.save();
@@ -705,6 +1067,48 @@ export function drawLandmarkPart(ctx, item, state, light, time) {
     case 'chapel':
       tall(ctx, item, S.chapel, () => drawChapel(ctx, item.ref, light));
       break;
+    case 'pier-hut':
+      tall(ctx, item, S.pier, () => drawPierHut(ctx, light));
+      break;
+    case 'pier-lamp':
+      drawPierLamp(ctx, light, time);
+      break;
+    case 'boat':
+      drawBoat(ctx, time);
+      break;
+    case 'gulls':
+      drawGulls(ctx, item, time);
+      break;
+    case 'lookout':
+      tall(ctx, item, S.lookout, () => drawLookout(ctx, item, light));
+      break;
+    case 'springs-gate':
+      drawSpringsGate(ctx);
+      break;
+    case 'springs-lantern':
+      drawStoneLantern(ctx, light, time);
+      break;
+    case 'barn':
+      tall(ctx, item, S.barn, () => drawBarn(ctx, light));
+      break;
+    case 'silo':
+      tall(ctx, item, S.barn, () => drawSilo(ctx));
+      break;
+    case 'windpump':
+      drawWindpump(ctx, time);
+      break;
+    case 'scarecrow':
+      drawScarecrow(ctx);
+      break;
+    case 'cider-press':
+      drawCiderPress(ctx);
+      break;
+    case 'vista':
+      drawVista(ctx, item, state, light, time);
+      break;
+    case 'notice-board':
+      drawNoticeBoard(ctx);
+      break;
     case 'waystone':
       drawWaystone(ctx, item, state, light, time);
       break;
@@ -728,6 +1132,20 @@ export function landmarkDrawables(world, view) {
     switch (l.id) {
       case 'lighthouse':
         items.push({ kind: 'lighthouse', x: l.x, y: l.y, ref: l });
+        items.push({ kind: 'gulls', x: 520, y: 2500, count: 4 });
+        break;
+      case 'pier':
+        items.push({ kind: 'pier-hut', x: 636, y: 2240, ref: l }, { kind: 'pier-lamp', x: 448, y: 2252 }, { kind: 'boat', x: 426, y: 2304 });
+        items.push({ kind: 'gulls', x: 600, y: 2262, count: 6 });
+        break;
+      case 'lookout':
+        items.push({ kind: 'signpost', x: 1618, y: 548, text: 'LOOKOUT', angle: 0 });
+        items.push({ kind: 'lookout', x: l.x, y: l.y, ref: l });
+        break;
+      case 'springs':
+        items.push({ kind: 'springs-gate', x: 2726, y: 1518, ref: l }, { kind: 'springs-lantern', x: 2690, y: 1516 });
+        for (const [rx, ry, r, variant] of [[2656, 1548, 8, 1], [2760, 1576, 9, 3], [2800, 1516, 7, 0], [2688, 1468, 6, 2]]) items.push({ kind: 'rock', x: rx, y: ry, r, variant, moss: false });
+        items.push({ kind: 'signpost', x: 2636, y: 1470, text: 'SPRINGS  →', angle: 0.2 });
         break;
       case 'windmill':
         items.push({ kind: 'windmill', x: l.x, y: l.y, ref: l });
@@ -736,6 +1154,7 @@ export function landmarkDrawables(world, view) {
         items.push({ kind: 'observatory', x: l.x, y: l.y, ref: l });
         break;
       case 'colossus':
+        items.push({ kind: 'signpost', x: 2204, y: 1550, text: 'CRATER  →', angle: -0.5 });
         items.push({ kind: 'colossus', x: l.x, y: l.y, ref: l });
         break;
       case 'crater':
@@ -754,11 +1173,13 @@ export function landmarkDrawables(world, view) {
         items.push({ kind: 'quarry-garage', x: 1493, y: 2592, ref: l });
         items.push({ kind: 'quarry-crane', x: 1420, y: 2672, ref: l });
         break;
-      case 'colossus':
-        items.push({ kind: 'signpost', x: 2204, y: 1550, text: 'CRATER  →', angle: -0.5 });
-        items.push({ kind: 'colossus', x: l.x, y: l.y, ref: l });
+      case 'farm':
+        items.push({ kind: 'signpost', x: 1092, y: 1636, text: '←  BARLOW FARM', angle: -0.3 });
+        items.push({ kind: 'barn', x: 1000, y: 1610, ref: l }, { kind: 'silo', x: 1050, y: 1598 }, { kind: 'windpump', x: 930, y: 1604 });
+        items.push({ kind: 'scarecrow', x: 958, y: 1628 }, { kind: 'cider-press', x: 1000, y: 1628 });
         break;
       case 'chapel':
+        items.push({ kind: 'notice-board', x: 1632, y: 1748 });
         items.push({ kind: 'signpost', x: 1700, y: 1722, text: 'QUARRY  →', angle: 0.5 });
         items.push({ kind: 'signpost', x: 1690, y: 1716, text: '←  MILL', angle: -0.4 });
         items.push({ kind: 'chapel', x: l.x, y: l.y, ref: l });
@@ -770,6 +1191,7 @@ export function landmarkDrawables(world, view) {
   const b = world.bridge;
   if (inView(1532, 2068, 40)) items.push({ kind: 'signal-lamp', x: 1532, y: 2068 });
   for (const s of world.waystones) if (inView(s.x, s.y, 40)) items.push({ kind: 'waystone', x: s.x, y: s.y, ref: s });
+  for (const v of world.vistas) if (inView(v.x, v.y, 40)) items.push({ kind: 'vista', x: v.x, y: v.y, ref: v });
   // Telegraph poles down the railway, skipping the stretch over the bridge.
   for (let i = 0; i < world.rail.length - 1; i++) {
     const [ax, ay] = world.rail[i];
@@ -785,9 +1207,37 @@ export function landmarkDrawables(world, view) {
   return items;
 }
 
-/** The bridge deck, drawn on the ground before anything stands on it. */
+/** Every bridge deck, drawn on the ground before anything stands on it. */
 export function drawBridgeDeck(ctx, world) {
-  const b = world.bridge;
+  for (const b of world.bridges) (b.rail ? drawRailDeck : drawStoneDeck)(ctx, b);
+}
+
+/** The stone road bridge over the river east of the Colossus, on the Springs Road. */
+function drawStoneDeck(ctx, b) {
+  const L = b.length;
+  const W = b.width;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.rotate(b.angle);
+  ctx.fillStyle = 'rgba(20,24,30,0.25)';
+  ctx.fillRect(-L / 2 + 4, -W / 2 + 6, L, W);
+  ctx.fillStyle = '#a8a196';
+  ctx.fillRect(-L / 2, -W / 2, L, W);
+  ctx.fillStyle = 'rgba(0,0,0,0.1)';
+  for (let u = -L / 2 + 4; u < L / 2; u += 12) ctx.fillRect(u, -W / 2, 1.5, W);
+  ctx.fillStyle = rgb(ROAD.color);
+  ctx.fillRect(-L / 2, -ROAD.width / 2, L, ROAD.width);
+  ctx.fillStyle = '#7e786e';
+  ctx.fillRect(-L / 2, -W / 2 - 6, L, 6);
+  ctx.fillRect(-L / 2, W / 2, L, 6);
+  ctx.fillStyle = '#c8c2b4';
+  ctx.fillRect(-L / 2, -W / 2 - 6, L, 2);
+  ctx.fillRect(-L / 2, W / 2, L, 2);
+  ctx.restore();
+}
+
+/** The old railway deck the quarry road rides across the river. */
+function drawRailDeck(ctx, b) {
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.rotate(b.angle);

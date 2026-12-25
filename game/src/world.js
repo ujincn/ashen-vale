@@ -1,42 +1,51 @@
-// world.js — Ashen Vale, grown from a seed: four regions, the coast, the river, the railway, roads, trails, the
-// eight named landmarks and every tree, rock and bush. Nothing here changes while the game runs; the game asks this
-// module what is where, what the ground looks like and what blocks movement.
+// world.js — Ashen Vale, grown from a seed: four regions, the coast, the river, the railway, seven roads and three
+// trails, the twelve named landmarks, the waystones and vistas, and every tree, rock and bush. The game asks this
+// module what is where, what the ground looks like and what blocks movement; nothing here changes at run time.
 import { WORLD, REGIONS, SEA, RIVER, CRATER, LANDMARK_CLEARING, GRID_CELL, WORLD_SEED } from './constants.js';
-import { mulberry32 } from './seeded-random.js';
-import { fbm } from './noise.js';
+import { TOWNSFOLK } from './townsfolk.js';
+import { mulberry32, fbm } from './random.js';
 
-// The river runs from the crater down to the sea; the railway runs from the quarry up to the observatory.
+// The river runs from the crater down to the sea; the railway from the quarry up to the observatory.
 export const RIVER_PATH = [[2560, 1140], [2500, 1400], [2200, 1700], [1900, 1850], [1640, 2030], [1280, 2200], [880, 2320], [520, 2400], [420, 2420]];
 export const RAIL_PATH = [[1340, 2620], [1400, 2300], [1470, 2080], [1500, 1700], [1520, 1300], [1800, 950], [2120, 640]];
 
-// The eight landmarks. `bridge` has its position filled in from where the railway meets the river.
-const LANDMARK_TABLE = [
-  { id: 'lighthouse', name: 'Old Lighthouse', x: 560, y: 2520, region: 'coast', height: 150, icon: 'lighthouse', blurb: 'Its lamp still turns for ships that never come.' },
+// The twelve landmarks. `bridge` has its position filled in from where the railway meets the river; `tag` says
+// where the big map writes the name: [dx, dy, align].
+export const LANDMARK_TABLE = [
+  { id: 'lighthouse', name: 'Old Lighthouse', x: 560, y: 2520, region: 'coast', height: 150, icon: 'lighthouse', tag: [-15, 4, 'right'], blurb: 'Its lamp still turns for ships that never come.' },
+  { id: 'pier', name: 'Old Pier', x: 600, y: 2262, region: 'coast', height: 40, icon: 'pier', tag: [14, -7, 'left'], blurb: 'A plank walk over the shallows, one boat left.' },
   { id: 'windmill', name: 'Windmill', x: 1230, y: 820, region: 'forest', height: 120, icon: 'windmill', blurb: 'The miller grinds flour and trades in countersigns.' },
+  { id: 'lookout', name: 'Pine Lookout', x: 1660, y: 512, region: 'forest', height: 130, icon: 'lookout', blurb: 'A tower above the canopy, built to watch for smoke.' },
   { id: 'observatory', name: 'Observatory Ruin', x: 2120, y: 640, region: 'ridge', height: 110, icon: 'observatory', blurb: 'A split dome, aimed at a sky full of ash.' },
-  { id: 'colossus', name: 'The Colossus', x: 2140, y: 1440, region: 'vale', height: 170, icon: 'colossus', blurb: 'A stone keeper who watches the crater.' },
+  { id: 'colossus', name: 'The Colossus', x: 2140, y: 1440, region: 'vale', height: 170, icon: 'colossus', tag: [6, -14, 'left'], blurb: 'A stone keeper who watches the crater.' },
   { id: 'crater', name: 'Crater Lake', x: 2560, y: 1140, region: 'ridge', height: 0, icon: 'crater', blurb: 'Boiling water where the mountain tore itself open.' },
+  { id: 'springs', name: 'Sulfur Springs', x: 2740, y: 1520, region: 'ridge', height: 20, icon: 'springs', tag: [-15, 9, 'right'], blurb: 'Warm pools that used to scald.' },
   { id: 'bridge', name: 'Railway Bridge', x: 1459, y: 2116, region: 'vale', height: 40, icon: 'bridge', blurb: 'The quarry road rides the old rail deck across the river.' },
   { id: 'quarry', name: 'Quarry', x: 1380, y: 2500, region: 'vale', height: 60, icon: 'quarry', clearing: 230, blurb: 'Terraced stone, a garage and a foreman with mail.' },
+  { id: 'farm', name: 'Barlow Farm', x: 1000, y: 1600, region: 'vale', height: 50, icon: 'farm', blurb: 'Barn, silo and striped fields on the Vale\'s west road.' },
   { id: 'chapel', name: 'Vale Chapel', x: 1660, y: 1690, region: 'vale', height: 110, icon: 'chapel', blurb: 'A bell tower over the crossroads of the Vale.' },
 ];
 
-// Places where pressing E does something. Quest objectives point at the first six; the rest are discoveries.
-const INTERACTABLE_TABLE = [
+// Places where pressing E does something: the quest objectives (the first six, then three more), discoveries, small talk.
+export const INTERACTABLE_TABLE = [
   { id: 'quarry-letter', x: 1308, y: 2492, landmark: 'quarry', label: 'Quarry office' },
   { id: 'quarry-keys', x: 1492, y: 2536, landmark: 'quarry', label: 'Quarry garage' },
   { id: 'windmill-miller', x: 1262, y: 862, landmark: 'windmill', label: 'The miller' },
   { id: 'bridge-signal', x: 1532, y: 2068, landmark: 'bridge', label: 'Signal lamp' },
   { id: 'crater-reading', x: 2440, y: 1250, landmark: 'crater', label: 'Crater shore' },
   { id: 'colossus-keeper', x: 2160, y: 1546, landmark: 'colossus', label: 'The Keeper' },
+  { id: 'springs-reading', x: 2718, y: 1556, landmark: 'springs', label: 'The warm pool' },
   { id: 'chapel-bell', x: 1660, y: 1736, landmark: 'chapel', label: 'Chapel door' },
+  { id: 'chapel-notice', x: 1632, y: 1748, landmark: 'chapel', label: 'Notice board' },
   { id: 'lighthouse-door', x: 560, y: 2548, landmark: 'lighthouse', label: 'Lighthouse door' },
   { id: 'observatory-scope', x: 2120, y: 684, landmark: 'observatory', label: 'Broken telescope' },
+  { id: 'lookout-ladder', x: 1660, y: 524, landmark: 'lookout', label: 'Lookout ladder' },
+  { id: 'farm-cider', x: 1000, y: 1618, landmark: 'farm', label: 'Cider press' },
 ];
 
-// Twelve waystones stand a short detour off the roads and trails. A walker who reaches one awakens it; the
-// journal, the compass, the tracker and the map keep count. Placed by hand.
-const WAYSTONE_TABLE = [
+// Twelve waystones stand a short detour off the roads and trails. A walker who reaches one awakens it; the journal,
+// the compass, the tracker and the map keep count. Placed by hand.
+export const WAYSTONE_TABLE = [
   { id: 'gulls', name: 'Waystone of Gulls', x: 1080, y: 1420 },
   { id: 'pines', name: 'Waystone of Pines', x: 1480, y: 400 },
   { id: 'stars', name: 'Waystone of Stars', x: 2300, y: 520 },
@@ -51,9 +60,22 @@ const WAYSTONE_TABLE = [
   { id: 'cairn', name: 'Waystone of the Cairn', x: 1760, y: 2200 },
 ];
 
+// Four vistas, one to a region: a cairn and a bench with a view, a short way off a road or trail. The sixth
+// waystone opens them; standing at one shows you the country and writes it in the journal.
+export const VISTA_TABLE = [
+  { id: 'bell-hill', name: 'Bell Hill', x: 1520, y: 1852, region: 'vale', line: 'The chapel roof below, and every road running out from it like spokes.' },
+  { id: 'gull-cape', name: 'Gull Cape', x: 612, y: 2096, region: 'coast', line: 'The whole coast in one look: pier, lighthouse and the long grey sea.' },
+  { id: 'pine-balcony', name: 'Pine Balcony', x: 1452, y: 752, region: 'forest', line: 'The canopy to the horizon, the mill\'s sails turning above it.' },
+  { id: 'ember-terrace', name: 'Ember Terrace', x: 1960, y: 720, region: 'ridge', line: 'The crater smoking close by, the observatory\'s split dome across the way.' },
+];
+
+// Striped fields around the farm: [x, y, width, height] in world units. The springs' pools: [x, y, radius].
+export const FIELD_TABLE = [[800, 1480, 140, 100], [1060, 1470, 150, 120], [800, 1650, 160, 120], [1060, 1660, 120, 90]];
+export const POOL_TABLE = [[2718, 1556, 24], [2774, 1484, 18], [2786, 1550, 13]];
+
 // Solid bases nothing walks or drives through, sized with the landmarks' drawn scale. Circles are (x, y, r);
 // rects run from (x, y) by (w, h).
-const FOOTPRINT_TABLE = [
+export const FOOTPRINT_TABLE = [
   { shape: 'circle', x: 560, y: 2520, r: 28 },
   { shape: 'circle', x: 1230, y: 820, r: 32 },
   { shape: 'circle', x: 2120, y: 640, r: 46 },
@@ -64,6 +86,13 @@ const FOOTPRINT_TABLE = [
   { shape: 'rect', x: 1408, y: 2648, w: 24, h: 24 },
   { shape: 'rect', x: 1621, y: 1662, w: 78, h: 40 },
   { shape: 'circle', x: 1532, y: 2064, r: 5 },
+  { shape: 'rect', x: 1646, y: 502, w: 28, h: 16 },
+  { shape: 'rect', x: 966, y: 1570, w: 68, h: 40 },
+  { shape: 'circle', x: 1050, y: 1584, r: 14 },
+  { shape: 'rect', x: 616, y: 2216, w: 40, h: 24 },
+  { shape: 'circle', x: 2710, y: 1512, r: 4 },
+  { shape: 'circle', x: 2742, y: 1512, r: 4 },
+  { shape: 'circle', x: 2690, y: 1514, r: 5 },
 ];
 
 // ---- geometry helpers -------------------------------------------------------------------------------------------
@@ -85,18 +114,14 @@ function segmentDistance(px, py, ax, ay, bx, by) {
   const dx = bx - ax;
   const dy = by - ay;
   const l2 = dx * dx + dy * dy;
-  let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
-  t = Math.max(0, Math.min(1, t));
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
   return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
 }
 
 /** Distance from a point to the nearest point of a polyline. */
 export function distToPolyline(points, x, y) {
   let best = Infinity;
-  for (let i = 0; i < points.length - 1; i++) {
-    const d = segmentDistance(x, y, points[i][0], points[i][1], points[i + 1][0], points[i + 1][1]);
-    if (d < best) best = d;
-  }
+  for (let i = 0; i < points.length - 1; i++) best = Math.min(best, segmentDistance(x, y, points[i][0], points[i][1], points[i + 1][0], points[i + 1][1]));
   return best;
 }
 
@@ -104,29 +129,41 @@ function findBridge() {
   for (let i = 0; i < RAIL_PATH.length - 1; i++) {
     for (let j = 0; j < RIVER_PATH.length - 1; j++) {
       const hit = segmentIntersection(RAIL_PATH[i], RAIL_PATH[i + 1], RIVER_PATH[j], RIVER_PATH[j + 1]);
-      if (hit) {
-        const angle = Math.atan2(RAIL_PATH[i + 1][1] - RAIL_PATH[i][1], RAIL_PATH[i + 1][0] - RAIL_PATH[i][0]);
-        return { x: hit[0], y: hit[1], angle, length: 156, width: 58 };
-      }
+      if (hit) return { x: hit[0], y: hit[1], angle: Math.atan2(RAIL_PATH[i + 1][1] - RAIL_PATH[i][1], RAIL_PATH[i + 1][0] - RAIL_PATH[i][0]), length: 156, width: 58, rail: true };
     }
   }
-  return { x: 1459, y: 2116, angle: -1.26, length: 156, width: 58 };
+  return { x: 1459, y: 2116, angle: -1.26, length: 156, width: 58, rail: true };
 }
 
-// Roads end a little short of each landmark's base so the pickup can reach every one of them.
-function buildRoads(bridge) {
+/** The stone road bridge where the Springs Road crosses the river, east of the Colossus. */
+function findEastBridge() {
+  const road = [[2240, 1500], [2480, 1592]];
+  for (let j = 0; j < RIVER_PATH.length - 1; j++) {
+    const hit = segmentIntersection(road[0], road[1], RIVER_PATH[j], RIVER_PATH[j + 1]);
+    if (hit) return { x: hit[0], y: hit[1], angle: Math.atan2(road[1][1] - road[0][1], road[1][0] - road[0][0]), length: 150, width: 50 };
+  }
+  return { x: 2356, y: 1544, angle: 0.367, length: 150, width: 50 };
+}
+
+// Roads end a little short of each landmark's base so the pickup can reach every one it can drive to. The Springs
+// Road crosses the river east of the Colossus on the stone bridge `findEastBridge` places where they meet.
+function buildRoads(worldBridge, eastBridge) {
   return [
-    { id: 'quarry-road', name: 'Quarry Road', points: [[1380, 2500], [bridge.x, bridge.y], [1660, 1750]] },
+    { id: 'quarry-road', name: 'Quarry Road', points: [[1380, 2500], [worldBridge.x, worldBridge.y], [1660, 1750]] },
     { id: 'mill-road', name: 'Mill Road', points: [[1660, 1750], [1560, 1720], [1420, 1250], [1290, 900]] },
     { id: 'ridge-road', name: 'Ridge Road', points: [[1660, 1750], [1740, 1720], [1900, 1560], [2140, 1508], [2240, 1500], [2400, 1340], [2440, 1250]] },
     { id: 'dome-road', name: 'Dome Road', points: [[2140, 1508], [2230, 1480], [2210, 1100], [2120, 716]] },
     { id: 'coast-road', name: 'Coast Road', points: [[1380, 2500], [1000, 2570], [624, 2530]] },
+    { id: 'springs-road', name: 'Springs Road', points: [[2240, 1500], [eastBridge.x, eastBridge.y], [2480, 1592], [2652, 1536]] },
+    { id: 'farm-road', name: 'Farm Road', points: [[1560, 1720], [1300, 1672], [1064, 1616]] },
   ];
 }
 
-const TRAILS = [
+// Trails are for walkers: open to them in the route graph, closed to the pickup.
+export const TRAILS = [
   { id: 'pine-trail', name: 'Pine Trail', points: [[1230, 820], [1600, 580], [2120, 640]] },
   { id: 'ford-trail', name: 'Ford Trail', points: [[1660, 1690], [1400, 1900], [1000, 2100], [700, 2300], [560, 2520]] },
+  { id: 'farm-trail', name: 'Farm Trail', points: [[1064, 1616], [1010, 1860], [1000, 2100]] },
 ];
 
 // ---- regions and water -------------------------------------------------------------------------------------------
@@ -135,15 +172,14 @@ export function coastX(world, y) {
   return SEA.edge + (fbm(3.7, y / 340, world.seed + 11) - 0.5) * 2 * SEA.wobble;
 }
 
-/** How much each region weighs at a point; the four add up to 1 and blend smoothly along noise-wobbled borders. */
+/** How much each region weighs at a point: the four add up to 1 and blend along noise-wobbled borders. */
 export function regionWeights(world, x, y) {
   const wx = x + (fbm(x / 520, y / 520, world.seed + 31) - 0.5) * 260;
   const wy = y + (fbm(x / 520 + 7, y / 520 + 3, world.seed + 37) - 0.5) * 260;
   const out = {};
   let sum = 0;
   for (const region of REGIONS) {
-    const d = Math.hypot(wx - region.cx, wy - region.cy);
-    const w = 1 / Math.pow(d + 160, 3);
+    const w = 1 / Math.pow(Math.hypot(wx - region.cx, wy - region.cy) + 160, 3);
     out[region.id] = w;
     sum += w;
   }
@@ -171,18 +207,19 @@ export function isRiver(world, x, y) {
 }
 
 export function isOnBridge(world, x, y) {
-  const b = world.bridge;
-  const dx = x - b.x;
-  const dy = y - b.y;
-  const along = dx * Math.cos(b.angle) + dy * Math.sin(b.angle);
-  const across = -dx * Math.sin(b.angle) + dy * Math.cos(b.angle);
-  return Math.abs(along) < b.length / 2 && Math.abs(across) < b.width / 2 - 4;
+  return world.bridges.some((b) => {
+    const dx = x - b.x;
+    const dy = y - b.y;
+    const along = dx * Math.cos(b.angle) + dy * Math.sin(b.angle);
+    const across = -dx * Math.sin(b.angle) + dy * Math.cos(b.angle);
+    return Math.abs(along) < b.length / 2 && Math.abs(across) < b.width / 2 - 4;
+  });
 }
 
 // ---- elevation ---------------------------------------------------------------------------------------------------
 
-/** Height above the sea in metres: rolling hills that climb from the coast, the volcano's cone around the crater,
- * a gorge along the river and the crater's own bowl. Purely a function of position and seed. */
+/** Height above the sea in metres: rolling hills climbing from the coast, the volcano's cone, a gorge along the
+ * river and the crater's bowl. A pure function of position and seed. */
 export function heightAt(world, x, y) {
   const d = Math.hypot(x - CRATER.x, y - CRATER.y);
   let h = 14 + fbm(x / 880, y / 880, world.seed + 41) * 74 + fbm(x / 230, y / 230, world.seed + 43) * 24;
@@ -309,27 +346,23 @@ export function nearestRoadDistance(world, x, y, includeTrails = false) {
   return best;
 }
 
+/** Whether a prop may stand at (x, y): dry open ground, clear of water, the railway, paths (by `roadClearance`),
+ * landmarks, their footprints, the waystones, the vistas and the farm's fields. */
 function canPlaceProp(world, x, y, roadClearance) {
-  if (x < coastX(world, y) + SEA.sandWidth) return false;
-  if (Math.hypot(x - CRATER.x, y - CRATER.y) < CRATER.radius + 36) return false;
-  if (distToPolyline(world.river, x, y) < RIVER.width / 2 + 26) return false;
-  if (distToPolyline(world.rail, x, y) < 24) return false;
+  if (x < coastX(world, y) + SEA.sandWidth || Math.hypot(x - CRATER.x, y - CRATER.y) < CRATER.radius + 36) return false;
+  if (distToPolyline(world.river, x, y) < RIVER.width / 2 + 26 || distToPolyline(world.rail, x, y) < 24) return false;
   if (nearestRoadDistance(world, x, y, true) < roadClearance) return false;
-  for (const l of world.landmarks) {
-    if (Math.hypot(x - l.x, y - l.y) < (l.clearing ?? LANDMARK_CLEARING)) return false;
-  }
+  for (const l of world.landmarks) if (Math.hypot(x - l.x, y - l.y) < (l.clearing ?? LANDMARK_CLEARING)) return false;
   for (const f of world.footprints) if (inFootprint(f, x, y, 16)) return false;
-  for (const s of world.waystones) if (Math.hypot(x - s.x, y - s.y) < 46) return false;
-  return true;
+  for (const s of [...world.waystones, ...world.vistas]) if (Math.hypot(x - s.x, y - s.y) < 46) return false;
+  return !world.fields.some(([fx, fy, w, h]) => x > fx - 8 && x < fx + w + 8 && y > fy - 8 && y < fy + h + 8);
 }
 
 function scatterProps(world) {
   const rng = mulberry32((world.seed ^ 0x5bd1e995) >>> 0);
-  const W = world.width;
-  const H = world.height;
-  // Solid props keep this far apart, so however dense the forest looks a walker can always pass between trunks.
   const GAP = 42;
   const trunks = new Map();
+  // Solid props keep GAP apart, so however dense the forest looks a walker can always pass between trunks.
   const crowded = (x, y) => {
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
@@ -338,8 +371,7 @@ function scatterProps(world) {
       }
     }
     return false;
-  };
-  const plant = (prop) => {
+  };  const plant = (prop) => {
     const key = `${Math.floor(prop.x / GAP)},${Math.floor(prop.y / GAP)}`;
     const bucket = trunks.get(key);
     if (bucket) bucket.push(prop);
@@ -347,18 +379,14 @@ function scatterProps(world) {
   };
   // Pines own the forest, golden aspens light the Vale, burnt snags stand on the ridge, oaks take the rest.
   for (let i = 0; i < 36000; i++) {
-    const x = rng() * W;
-    const y = rng() * H;
-    const density = forestDensity(world, x, y);
-    if (rng() > density) continue;
-    if (!canPlaceProp(world, x, y, 40)) continue;
+    const x = rng() * world.width;
+    const y = rng() * world.height;
+    if (rng() > forestDensity(world, x, y) || !canPlaceProp(world, x, y, 40)) continue;
     const w = regionWeights(world, x, y);
     const type = w.ridge > 0.5 && rng() < 0.5 ? 'snag' : w.forest > 0.45 || rng() < 0.25 ? 'pine' : w.vale > 0.5 && rng() < 0.45 ? 'aspen' : 'oak';
     if (crowded(x, y)) {
       // Undergrowth between the trunks: seen, never in the way.
-      if (rng() < 0.45 && canPlaceProp(world, x, y, 16)) {
-        world.trees.push({ kind: 'sapling', x, y, r: 6 + rng() * 4, type, variant: Math.floor(rng() * 4) });
-      }
+      if (rng() < 0.45 && canPlaceProp(world, x, y, 16)) world.trees.push({ kind: 'sapling', x, y, r: 6 + rng() * 4, type, variant: Math.floor(rng() * 4) });
       continue;
     }
     const r = type === 'pine' ? 16 + rng() * 10 : type === 'snag' ? 10 + rng() * 6 : 16 + rng() * 8;
@@ -367,24 +395,20 @@ function scatterProps(world) {
     plant(tree);
   }
   for (let i = 0; i < 3200; i++) {
-    const x = rng() * W;
-    const y = rng() * H;
+    const x = rng() * world.width;
+    const y = rng() * world.height;
     const w = regionWeights(world, x, y);
-    const p = w.ridge * 0.5 + w.coast * 0.16 + 0.03;
-    if (rng() > p) continue;
     const r = 5 + rng() * 9;
-    if (!canPlaceProp(world, x, y, 42) || (r >= 7 && crowded(x, y))) continue;
+    if (rng() > w.ridge * 0.5 + w.coast * 0.16 + 0.03 || !canPlaceProp(world, x, y, 42) || (r >= 7 && crowded(x, y))) continue;
     const rock = { kind: 'rock', x, y, r, variant: Math.floor(rng() * 5), moss: rng() < 0.3 };
     world.rocks.push(rock);
     if (rock.r >= 7) plant(rock);
   }
   for (let i = 0; i < 4200; i++) {
-    const x = rng() * W;
-    const y = rng() * H;
+    const x = rng() * world.width;
+    const y = rng() * world.height;
     const w = regionWeights(world, x, y);
-    const p = w.forest * 0.22 + w.vale * 0.1 + w.coast * 0.12 + w.ridge * 0.04;
-    if (rng() > p) continue;
-    if (!canPlaceProp(world, x, y, 14)) continue;
+    if (rng() > w.forest * 0.22 + w.vale * 0.1 + w.coast * 0.12 + w.ridge * 0.04 || !canPlaceProp(world, x, y, 14)) continue;
     world.bushes.push({ kind: 'bush', x, y, r: 5 + rng() * 5, variant: Math.floor(rng() * 3) });
   }
   world.props = [...world.trees, ...world.rocks, ...world.bushes];
@@ -398,39 +422,22 @@ function scatterProps(world) {
   world.grid = grid;
 }
 
-function cellKey(cx, cy) {
-  return `${cx},${cy}`;
-}
-
 /** Every prop whose base lies within `radius` of a point. */
 export function propsNear(world, x, y, radius) {
-  const out = [];
-  const cx0 = Math.floor((x - radius) / GRID_CELL);
-  const cy0 = Math.floor((y - radius) / GRID_CELL);
-  const cx1 = Math.floor((x + radius) / GRID_CELL);
-  const cy1 = Math.floor((y + radius) / GRID_CELL);
-  for (let cx = cx0; cx <= cx1; cx++) {
-    for (let cy = cy0; cy <= cy1; cy++) {
-      const bucket = world.grid.get(cellKey(cx, cy));
-      if (!bucket) continue;
-      for (const prop of bucket) if (Math.hypot(prop.x - x, prop.y - y) <= radius) out.push(prop);
-    }
-  }
-  return out;
+  return gridCells(world, x - radius, y - radius, x + radius, y + radius).filter((prop) => Math.hypot(prop.x - x, prop.y - y) <= radius);
 }
 
 /** Every prop whose base lies inside a world-space rectangle (used to cull the frame). */
 export function propsInRect(world, x0, y0, x1, y1) {
+  return gridCells(world, x0, y0, x1, y1).filter((prop) => prop.x >= x0 && prop.x <= x1 && prop.y >= y0 && prop.y <= y1);
+}
+
+function gridCells(world, x0, y0, x1, y1) {
   const out = [];
-  const cx0 = Math.floor(x0 / GRID_CELL);
-  const cy0 = Math.floor(y0 / GRID_CELL);
-  const cx1 = Math.floor(x1 / GRID_CELL);
-  const cy1 = Math.floor(y1 / GRID_CELL);
-  for (let cx = cx0; cx <= cx1; cx++) {
-    for (let cy = cy0; cy <= cy1; cy++) {
-      const bucket = world.grid.get(cellKey(cx, cy));
-      if (!bucket) continue;
-      for (const prop of bucket) if (prop.x >= x0 && prop.x <= x1 && prop.y >= y0 && prop.y <= y1) out.push(prop);
+  for (let cx = Math.floor(x0 / GRID_CELL); cx <= Math.floor(x1 / GRID_CELL); cx++) {
+    for (let cy = Math.floor(y0 / GRID_CELL); cy <= Math.floor(y1 / GRID_CELL); cy++) {
+      const bucket = world.grid.get(`${cx},${cy}`);
+      if (bucket) out.push(...bucket);
     }
   }
   return out;
@@ -441,22 +448,17 @@ export function propsInRect(world, x0, y0, x1, y1) {
 /** True when a body of `mode` ('foot' or 'truck') centred at (x, y) cannot stand there. */
 export function isBlocked(world, x, y, mode) {
   const margin = 14;
+  const truck = mode === 'truck';
   if (x < margin || y < margin || x > world.width - margin || y > world.height - margin) return true;
-  if (isSea(world, x, y)) return true;
-  if (isCraterWater(world, x, y)) return true;
-  if (mode === 'truck' && isRiver(world, x, y) && !isOnBridge(world, x, y)) return true;
-  const pad = mode === 'truck' ? 16 : 6;
-  for (const f of world.footprints) if (inFootprint(f, x, y, pad)) return true;
-  const bodyRadius = mode === 'truck' ? 22 : 10;
-  const reach = mode === 'truck' ? 44 : 28;
-  for (const prop of propsNear(world, x, y, reach)) {
+  if (isSea(world, x, y) || isCraterWater(world, x, y)) return true;
+  if (truck && isRiver(world, x, y) && !isOnBridge(world, x, y)) return true;
+  for (const f of world.footprints) if (inFootprint(f, x, y, truck ? 16 : 6)) return true;
+  const bodyRadius = truck ? 22 : 10;
+  for (const prop of propsNear(world, x, y, truck ? 44 : 28)) {
     if (prop.kind !== 'tree' && prop.kind !== 'rock') continue;
     const solid = prop.kind === 'rock' ? (prop.r >= 7 ? prop.r : 0) : Math.min(9, Math.max(6, prop.r * 0.45));
-    if (solid <= 0) continue;
-    const rr = solid + bodyRadius;
-    const dx = prop.x - x;
-    const dy = prop.y - y;
-    if (dx * dx + dy * dy < rr * rr) return true;
+    const reach = solid + bodyRadius;
+    if (solid > 0 && Math.hypot(prop.x - x, prop.y - y) < reach) return true;
   }
   return false;
 }
@@ -464,22 +466,28 @@ export function isBlocked(world, x, y, mode) {
 // ---- the world ---------------------------------------------------------------------------------------------------
 
 export function buildWorld(seed = WORLD_SEED) {
-  const bridge = findBridge();
-  const landmarks = LANDMARK_TABLE.map((l) => (l.id === 'bridge' ? { ...l, x: bridge.x, y: bridge.y } : { ...l }));
+  const worldBridge = findBridge();
+  const bridge = worldBridge;
   const world = {
     seed,
     width: WORLD.width,
     height: WORLD.height,
-    landmarks,
-    interactables: INTERACTABLE_TABLE.map((i) => ({ ...i })),
+    landmarks: LANDMARK_TABLE.map((l) => (l.id === 'bridge' ? { ...l, x: bridge.x, y: bridge.y } : { ...l })),
+    // The named townsfolk are interactable too: talk to them where they stand.
+    interactables: [...INTERACTABLE_TABLE.map((i) => ({ ...i })), ...TOWNSFOLK.filter((t) => !t.interact).map((t) => ({ id: t.id, x: t.x, y: t.y, landmark: t.landmark, label: t.label }))],
     footprints: FOOTPRINT_TABLE,
-    roads: buildRoads(bridge),
+    roads: buildRoads(worldBridge, findEastBridge()),
     trails: TRAILS,
     river: RIVER_PATH,
     rail: RAIL_PATH,
     bridge,
+    // The railway bridge (the landmark) and the stone bridge on the Springs Road.
+    bridges: [worldBridge, findEastBridge()],
     terraces: { x: 1290, y: 2620, radii: [120, 86, 52] },
     waystones: WAYSTONE_TABLE.map((s) => ({ ...s })),
+    vistas: VISTA_TABLE.map((v) => ({ ...v })),
+    fields: FIELD_TABLE,
+    pools: POOL_TABLE,
     heights: null,
     trees: [],
     rocks: [],
@@ -498,4 +506,8 @@ export function landmarkById(world, id) {
 
 export function interactableById(world, id) {
   return world.interactables.find((i) => i.id === id) ?? null;
+}
+
+export function vistaById(world, id) {
+  return world.vistas.find((v) => v.id === id) ?? null;
 }

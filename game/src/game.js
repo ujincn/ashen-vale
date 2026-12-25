@@ -1,18 +1,21 @@
 // game.js — the state of a run and its fixed-step update: time, input routing (map, journal, lights, horn),
-// movement on foot or in the pickup, interactions with E and who says what, discovery of landmarks and the
-// waking of waystones, the region you walk into, the route to the objective, the camera, particles, the
-// completion banner and the audio beds.
-import { CAMERA, INTERACT, DISCOVER_RANGE, TRUCK, WAYSTONE, REGIONS } from './constants.js';
+// movement on foot or in the pickup, interactions with E and who says what, discovery of landmarks, the
+// waking of waystones and the vistas they open, the region you walk into, the route to the objective, the camera,
+// particles, the completion banner and the audio beds.
+import { CAMERA, INTERACT, DISCOVER_RANGE, TRUCK, WAYSTONE, VISTA, REGIONS } from './constants.js';
 import { buildWorld, isBlocked, regionAt } from './world.js';
 import { buildRoadGraph, findRoute, routeAhead, routeLength, routeNeedsFord, setWaypoint, clearWaypoint } from './map.js';
-import { createQuestState, currentObjective, completeObjective, logDiscovery } from './quests.js';
+import { createTownsfolk, placeWanderer, talkLine } from './townsfolk.js';
+import { createQuestState, currentObjective, completeObjective, logDiscovery, waystoneMilestone } from './quests.js';
 import { objectivePosition, DISCOVERIES } from './quest-data.js';
 import { createPlayer, updateOnFoot } from './player.js';
 import { createTruck, updateTruck, occupyTruck, vacateTruck } from './vehicles.js';
 import { createTime, advanceTime, lightParams } from './time.js';
 import { createParticles, emit, updateParticles, updateAmbient } from './particles.js';
+import { createWildlife, updateWildlife } from './wildlife.js';
+import { buildLampPosts } from './roadside-lamps.js';
 import { createAudio, playSound, updateAudio } from './audio.js';
-import { consumePress } from './input.js';
+import { consumePress, steer } from './input.js';
 import { renderTerrainLayer } from './render-terrain.js';
 import { buildParchment, mapToWorld } from './render-hud.js';
 
@@ -26,6 +29,8 @@ const FLAVOR = {
   'bridge-signal': 'The signal lamp is cold. Its oil reservoir is empty.',
   'crater-reading': 'The water hisses against the shore. You would need a thermometer to read it.',
   'colossus-keeper': 'The Keeper watches the crater and says nothing yet.',
+  'springs-reading': 'The big pool steams faintly. The Keeper would want a reading.',
+  'chapel-bell': 'The warden keeps the rope. “The bell rings when the Vale must gather, and not before.”',
 };
 
 const ACTIONS = {
@@ -35,13 +40,18 @@ const ACTIONS = {
   'bridge-signal': 'Repair the signal lamp',
   'crater-reading': 'Take the water reading',
   'colossus-keeper': 'Deliver the reading',
+  'springs-reading': 'Take the second reading',
+  'pier-fisher': 'Warn the fisher',
   'chapel-bell': 'Ring the chapel bell',
+  'chapel-notice': 'Read the notice board',
   'lighthouse-door': 'Climb to the lamp room',
   'observatory-scope': 'Look through the telescope',
+  'lookout-ladder': 'Climb to the platform',
+  'farm-cider': 'Look at the cider press',
 };
 
 // Who the dialogue panel names when a task moves or a flavour line is spoken.
-const SPEAKERS = { 'quarry-letter': 'THE FOREMAN', 'quarry-keys': 'THE FOREMAN', 'windmill-miller': 'THE MILLER', 'colossus-keeper': 'THE KEEPER' };
+const SPEAKERS = { 'quarry-letter': 'THE FOREMAN', 'quarry-keys': 'THE FOREMAN', 'windmill-miller': 'THE MILLER', 'colossus-keeper': 'THE KEEPER', 'pier-fisher': 'THE FISHER', 'springs-reading': 'THE BATHER', 'chapel-bell': 'THE WARDEN' };
 
 // One line for the toast that greets you at the border of each region.
 const REGION_LINES = {
@@ -63,12 +73,11 @@ export function createGame({ seed, shot = null } = {}) {
     time: createTime(),
     quests: createQuestState(),
     particles: createParticles(world.seed),
+    wildlife: createWildlife(world),
+    lamps: buildLampPosts(world),
     audio: createAudio(),
-    npcs: [
-      { kind: 'npc', id: 'miller', outfit: 'miller', x: 1262, y: 874, facing: 1, interact: 'windmill-miller' },
-      { kind: 'npc', id: 'keeper', outfit: 'keeper', x: 2170, y: 1550, facing: -1, interact: 'colossus-keeper' },
-      { kind: 'npc', id: 'foreman', outfit: 'foreman', x: 1332, y: 2502, facing: 1, interact: 'quarry-letter' },
-    ],
+    npcs: createTownsfolk(world),
+    talks: {},
     camera: { x: player.x, y: player.y, zoom: CAMERA.footZoom },
     mapOpen: false,
     journalOpen: false,
@@ -87,6 +96,8 @@ export function createGame({ seed, shot = null } = {}) {
     dialogueTime: 99,
     shake: 0,
     waystones: new Set(),
+    vistas: new Set(),
+    vistasOpen: false,
     region: regionAt(world, START.x, START.y),
     discovered: new Set(['chapel']),
     seen: new Set(),
@@ -113,7 +124,7 @@ export function nearestInteractable(state) {
     if (objective) {
       const spot = state.world.interactables.find((i) => i.id === objective.interact);
       if (spot && Math.hypot(spot.x - player.x, spot.y - player.y) < INTERACT.range + 20) {
-        return { kind: 'interact', id: spot.id, label: ACTIONS[spot.id], x: spot.x, y: spot.y, objective: true };
+        return { kind: 'interact', id: spot.id, label: ACTIONS[spot.id] ?? spot.label, x: spot.x, y: spot.y, objective: true };
       }
     }
     return { kind: 'truck', id: 'truck', label: 'Get out of the pickup', x: truck.x, y: truck.y };
@@ -123,9 +134,17 @@ export function nearestInteractable(state) {
   for (const spot of state.world.interactables) {
     const d = Math.hypot(spot.x - player.x, spot.y - player.y);
     if (d >= bestD) continue;
-    const isObjective = objective && objective.interact === spot.id;
+    const isObjective = !!objective && objective.interact === spot.id;
     bestD = d;
-    best = { kind: 'interact', id: spot.id, label: isObjective ? ACTIONS[spot.id] : ACTIONS[spot.id], x: spot.x, y: spot.y, objective: !!isObjective };
+    best = { kind: 'interact', id: spot.id, label: ACTIONS[spot.id] ?? spot.label, x: spot.x, y: spot.y, objective: isObjective };
+  }
+  // The walkers on the roads can be talked to wherever they have got to.
+  for (const npc of state.npcs) {
+    if (!npc.wanders) continue;
+    const d = Math.hypot(npc.x - player.x, npc.y - player.y);
+    if (d >= bestD) continue;
+    bestD = d;
+    best = { kind: 'interact', id: npc.id, label: `Talk to ${npc.name}`, x: npc.x, y: npc.y, objective: false };
   }
   const td = Math.hypot(truck.x - player.x, truck.y - player.y);
   if (!truck.occupied && td < bestD + 16) {
@@ -207,25 +226,25 @@ export function interact(state, target) {
     recomputeRoute(state);
     return;
   }
-  if (DISCOVERIES[target.id]) {
-    const once = `disc:${target.id}`;
+  // Not the objective: a discovery or a flavour line once each, or the next thing a townsperson has to say.
+  const npc = state.npcs.find((n) => n.id === target.id);
+  const line = DISCOVERIES[target.id] ?? FLAVOR[target.id];
+  if (line) {
+    say(state, SPEAKERS[target.id] ?? '', line);
+    const once = `said:${target.id}`;
     if (!state.seen.has(once)) {
       state.seen.add(once);
-      logDiscovery(quests, DISCOVERIES[target.id]);
-      say(state, '', DISCOVERIES[target.id]);
-    }
-    playSound(state.audio, target.id === 'chapel-bell' ? 'bell' : 'click');
-    return;
-  }
-  if (FLAVOR[target.id]) {
-    const once = `flavor:${target.id}`;
-    say(state, SPEAKERS[target.id] ?? '', FLAVOR[target.id]);
-    if (!state.seen.has(once)) {
-      state.seen.add(once);
-      logDiscovery(quests, FLAVOR[target.id]);
+      logDiscovery(quests, line);
     }
     playSound(state.audio, 'click');
+    return;
   }
+  if (!npc) return;
+  const heard = (state.talks[npc.id] = (state.talks[npc.id] ?? 0) + 1);
+  const text = talkLine(npc, heard - 1);
+  say(state, npc.name.toUpperCase(), text);
+  if (heard === 1) logDiscovery(quests, `${npc.name[0].toUpperCase()}${npc.name.slice(1)}: “${text}”`);
+  playSound(state.audio, 'click');
 }
 
 export function recomputeRoute(state) {
@@ -242,8 +261,9 @@ export function recomputeRoute(state) {
     state.routeLength = 0;
     return;
   }
-  state.route = findRoute(state.graph, player, target);
-  state.needsFord = player.mode === 'foot' && routeNeedsFord(world, state.route);
+  // Walkers may take the trails and the fords; the pickup keeps to the roads and the two bridges.
+  state.route = findRoute(state.graph, player, target, player.mode === 'foot');
+  state.needsFord = routeNeedsFord(world, state.route);
   state.routeLength = routeLength(state.route);
   state.routeAhead = routeAhead(state.route, player.x, player.y);
   state.routeTimer = 0.5;
@@ -335,9 +355,11 @@ export function update(state, input, dt) {
     }
   }
 
+  // The movement order for this step: the held axis and whether to run.
+  const move = steer(input);
   if (!state.freezeActors) {
     if (player.mode === 'foot') {
-      const result = updateOnFoot(player, input, dt, world);
+      const result = updateOnFoot(player, move, dt, world);
       if (result.stepped) {
         player.stepTimer = 0.32;
         if (result.wading) {
@@ -349,7 +371,7 @@ export function update(state, input, dt) {
         }
       }
     } else {
-      const result = updateTruck(truck, input, dt, world, light);
+      const result = updateTruck(truck, move, dt, world, light);
       player.x = truck.x;
       player.y = truck.y;
       player.heading = truck.heading;
@@ -362,7 +384,7 @@ export function update(state, input, dt) {
       }
     }
     if (!truck.occupied) {
-      const result = updateTruck(truck, input, dt, world, light);
+      const result = updateTruck(truck, move, dt, world, light);
       if (result.dust) emitTruckDust(state);
     }
   } else {
@@ -375,7 +397,7 @@ export function update(state, input, dt) {
     }
   }
 
-  const near = nearestInteractable(state);
+  const near = state.freezeActors ? null : nearestInteractable(state);
   state.prompt = near;
   if (near && consumePress(input, 'KeyE')) interact(state, near);
 
@@ -395,6 +417,25 @@ export function update(state, input, dt) {
       logDiscovery(state.quests, `${s.name} wakes under your hand (${state.waystones.size} of ${WAYSTONE.total}).`);
       announce(state, `WAYSTONE AWAKENED · ${state.waystones.size} / ${WAYSTONE.total}`, s.name.toUpperCase());
       emit(state.particles, 'spark', s.x, s.y - 22, { count: 30, speed: 90, jitter: 6 });
+      playSound(state.audio, 'waystone');
+      const milestone = waystoneMilestone(state.waystones.size);
+      if (milestone) {
+        state.banner = { kind: milestone.kind, title: milestone.title, text: milestone.sub };
+        state.bannerTime = 0;
+        logDiscovery(state.quests, milestone.text);
+        if (milestone.kind === 'vistas') state.vistasOpen = true;
+        else player.lit = true;
+      }
+    }
+  }
+  // A vista is a place to stand and look: once the sixth waystone has opened them, standing there counts.
+  if (state.vistasOpen) {
+    for (const v of world.vistas) {
+      if (state.vistas.has(v.id) || Math.hypot(v.x - player.x, v.y - player.y) >= VISTA.range) continue;
+      state.vistas.add(v.id);
+      logDiscovery(state.quests, `Vista: ${v.name}. ${v.line}`);
+      announce(state, 'VISTA OPENED', v.name.toUpperCase(), v.line);
+      emit(state.particles, 'spark', v.x, v.y - 24, { count: 30, speed: 90, jitter: 6 });
       playSound(state.audio, 'waystone');
     }
   }
@@ -422,15 +463,22 @@ export function update(state, input, dt) {
     recomputeRoute(state);
   }
 
+  // The walkers on the roads move with the clock.
+  if (!state.freezeActors) for (const npc of state.npcs) if (npc.wanders) Object.assign(npc, placeWanderer(npc, state.time.elapsed));
+
   updateCamera(state, dt);
   updateParticles(state.particles, dt, state.time.elapsed);
   updateAmbient(state.particles, world, viewRectOf(state), light, state.time.elapsed, dt);
+  // Deer and birds watch the walker and the pickup — and hold still for a screenshot pose.
+  if (!state.freezeActors) {
+    updateWildlife(state.wildlife, world, [{ x: player.x, y: player.y }, { x: truck.x, y: truck.y }], dt);
+  }
 
   if (state.banner && !state.freezeActors) {
     state.bannerTime += dt;
     if (state.bannerTime > 5.2) state.banner = null;
   }
-  updateAudio(state.audio, truck, light, dt);
+  updateAudio(state.audio, state, light, dt);
 }
 
 function emitTruckDust(state) {

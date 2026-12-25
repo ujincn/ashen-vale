@@ -3,12 +3,13 @@
 // objective arrow, the route chevrons on the ground, the big map (parchment, relief, landmarks, waystones, route,
 // waypoint), the journal, the discovery and region toasts, the dialogue panel, the completion banner and the haze.
 import { COLORS, FONT, REGIONS, WAYSTONE } from './constants.js';
-import { landmarkById, regionAt, elevationAt } from './world.js';
-import { trackerText, currentQuest, currentObjective, isChainComplete, QUESTS, OBJECTIVES } from './quests.js';
+import { regionAt, elevationAt } from './world.js';
+import { trackerText, currentQuest, currentObjective, isChainComplete, QUESTS, OBJECTIVES, TASK_COUNT } from './quests.js';
 import { objectivePosition } from './quest-data.js';
 import { bearingLabel } from './map.js';
 import { truckKmh } from './vehicles.js';
-import { mulberry32 } from './seeded-random.js';
+import { mulberry32 } from './random.js';
+import { drawMinimapWaystones } from './minimap-markers.js';
 
 export const METERS_PER_UNIT = 0.5;
 const MAP_SIZE = 520;
@@ -51,12 +52,42 @@ function label(ctx, str, x, y, size, color, opts = {}) {
   ctx.textAlign = opts.align ?? 'left';
   ctx.textBaseline = opts.baseline ?? 'alphabetic';
   if (opts.spacing !== undefined) ctx.letterSpacing = `${opts.spacing}px`;
+  // A halo of parchment behind map lettering keeps it readable over any ground.
+  if (opts.halo) {
+    ctx.strokeStyle = opts.halo;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(str, x, y);
+  }
   ctx.fillText(str, x, y);
   ctx.letterSpacing = '0px';
 }
 
 function setFont(ctx, size, weight = '400', font = FONT.ui) {
   ctx.font = `${weight} ${size}px ${font}`;
+}
+
+/** A filled disc with an optional outline. */
+function disc(ctx, x, y, r, fill, stroke = null, width = 1.2) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+
+/** A filled polygon. */
+function tri(ctx, pts, fill) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function wrap(ctx, str, maxW) {
@@ -158,6 +189,58 @@ export function drawIcon(ctx, kind, x, y, s, color) {
       ctx.fillRect(x - s * 0.08, y - s * 1.25, s * 0.16, s * 0.5);
       ctx.fillRect(x - s * 0.3, y - s * 1.1, s * 0.6, s * 0.16);
       break;
+    case 'pier':
+      ctx.fillRect(x - s * 1.2, y + s * 0.3, s * 1.4, s * 0.3);
+      for (const dx of [-1.1, -0.6, -0.1]) ctx.fillRect(x + dx * s, y + s * 0.3, s * 0.16, s * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(x + s * 0.3, y + s * 0.1);
+      ctx.lineTo(x + s * 1.2, y + s * 0.1);
+      ctx.lineTo(x + s, y + s * 0.5);
+      ctx.lineTo(x + s * 0.5, y + s * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'lookout':
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.7, y + s * 0.9);
+      ctx.lineTo(x - s * 0.3, y - s * 0.3);
+      ctx.moveTo(x + s * 0.7, y + s * 0.9);
+      ctx.lineTo(x + s * 0.3, y - s * 0.3);
+      ctx.stroke();
+      ctx.fillRect(x - s * 0.8, y - s * 0.45, s * 1.6, s * 0.22);
+      ctx.fillRect(x - s * 0.5, y - s, s, s * 0.55);
+      break;
+    case 'springs':
+      ctx.beginPath();
+      ctx.arc(x - s * 0.45, y + s * 0.35, s * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + s * 0.5, y + s * 0.3, s * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(x - s * 0.8, y - s * 0.5, s * 0.18, s * 0.9);
+      ctx.fillRect(x + s * 0.62, y - s * 0.5, s * 0.18, s * 0.9);
+      ctx.fillRect(x - s, y - s * 0.68, s * 2, s * 0.2);
+      break;
+    case 'farm':
+      ctx.beginPath();
+      ctx.moveTo(x - s, y + s * 0.8);
+      ctx.lineTo(x - s, y - s * 0.1);
+      ctx.lineTo(x, y - s * 0.8);
+      ctx.lineTo(x + s, y - s * 0.1);
+      ctx.lineTo(x + s, y + s * 0.8);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'vista':
+      ctx.beginPath();
+      ctx.moveTo(x - s, y);
+      ctx.quadraticCurveTo(x, y - s * 0.9, x + s, y);
+      ctx.quadraticCurveTo(x, y + s * 0.9, x - s, y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, s * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
     default:
       ctx.beginPath();
       ctx.arc(x, y, s * 0.6, 0, Math.PI * 2);
@@ -213,6 +296,7 @@ export function drawCompass(ctx, state, view) {
   for (const s of state.world.waystones) {
     if (!state.waystones.has(s.id)) marks.push({ angle: Math.atan2(s.y - py, s.x - px), dot: true });
   }
+  if (state.vistasOpen) for (const v of state.world.vistas) if (!state.vistas.has(v.id)) marks.push({ angle: Math.atan2(v.y - py, v.x - px), vista: true });
   for (const m of marks) {
     const at = compassOffset(m.angle, heading);
     if (at === null) continue;
@@ -225,7 +309,8 @@ export function drawCompass(ctx, state, view) {
       ctx.lineTo(x, y0 + 38);
       ctx.lineTo(x - 3.5, y0 + 33);
       ctx.fill();
-    } else if (m.known) drawIcon(ctx, m.icon, x, y0 + 33, 4.5, COLORS.text);
+    } else if (m.vista) drawIcon(ctx, 'vista', x, y0 + 33, 4.5, COLORS.vista);
+    else if (m.known) drawIcon(ctx, m.icon, x, y0 + 33, 4.5, COLORS.text);
     else label(ctx, '?', x, y0 + 38, 13, COLORS.locked, { weight: '700', align: 'center' });
   }
   const target = currentTarget(state);
@@ -334,14 +419,14 @@ export function drawQuestTracker(ctx, state, view) {
   const h = 58 + lines.length * 18 + 26;
   panel(ctx, x, y, w, h);
   if (isChainComplete(state.quests)) label(ctx, 'ALL TASKS COMPLETE', x + 16, y + 24, 12, COLORS.done, { weight: '700', spacing: 2 });
-  else label(ctx, `TASK ${t.index} / 5`, x + 16, y + 24, 12, COLORS.accent, { weight: '700', spacing: 2 });
+  else label(ctx, `TASK ${t.index} / ${TASK_COUNT}`, x + 16, y + 24, 12, COLORS.accent, { weight: '700', spacing: 2 });
   label(ctx, t.title, x + 16, y + 48, 20, COLORS.text, { weight: '700' });
   lines.forEach((l, i) => label(ctx, l, x + 16, y + 70 + i * 18, 14, COLORS.dim));
   if (target) {
     const dx = target.x - state.player.x;
     const dy = target.y - state.player.y;
     const d = Math.hypot(dx, dy);
-    const hint = state.needsFord ? ' · ford the river' : '';
+    const hint = state.needsFord ? (state.player.mode === 'truck' ? ' · ford on foot: leave the pickup' : ' · ford the river') : '';
     label(ctx, `▸ ${bearingLabel(dx, dy)} · ${distanceLabel(d)}${hint}`, x + 16, y + h - 12, 13, COLORS.accent, { weight: '600' });
     const near = nearestLandmarkName(state.world, state.player.x, state.player.y);
     label(ctx, near, x + w - 16, y + h - 12, 12, COLORS.dim, { align: 'right' });
@@ -358,7 +443,8 @@ export function drawQuestTracker(ctx, state, view) {
   panel(ctx, x, nextY, w, 30);
   const region = REGIONS.find((r) => r.id === regionAt(state.world, state.player.x, state.player.y));
   const elev = Math.round(elevationAt(state.world, state.player.x, state.player.y));
-  label(ctx, `${region.name.toUpperCase()} · ${found}/8 landmarks · ${state.waystones.size}/${WAYSTONE.total} waystones · ${elev} m`, x + 16, nextY + 20, 11, COLORS.dim, { weight: '600' });
+  const vistas = state.vistasOpen ? ` · ${state.vistas.size}/${state.world.vistas.length} vistas` : '';
+  label(ctx, `${region.name.toUpperCase()} · ${found}/${state.world.landmarks.length} landmarks · ${state.waystones.size}/${WAYSTONE.total} waystones${vistas} · ${elev} m`, x + 16, nextY + 20, 11, COLORS.dim, { weight: '600' });
 }
 
 export function drawClockPanel(ctx, state, view, light) {
@@ -506,22 +592,8 @@ export function drawMinimap(ctx, state, view) {
     ctx.stroke();
   }
   for (const l of state.world.landmarks) {
-    const lx = x + l.x * sx;
-    const ly = y + l.y * sx;
-    if (state.discovered.has(l.id)) {
-      ctx.fillStyle = '#f4ead4';
-      ctx.beginPath();
-      ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#2a2420';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = 'rgba(244,234,212,0.4)';
-      ctx.beginPath();
-      ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    const known = state.discovered.has(l.id);
+    disc(ctx, x + l.x * sx, y + l.y * sx, known ? 3.2 : 2.2, known ? '#f4ead4' : 'rgba(244,234,212,0.4)', known ? '#2a2420' : null, 1);
   }
   const target = currentTarget(state);
   if (target) {
@@ -532,6 +604,7 @@ export function drawMinimap(ctx, state, view) {
     ctx.arc(x + target.x * sx, y + target.y * sx, pulse, 0, Math.PI * 2);
     ctx.stroke();
   }
+  drawMinimapWaystones(ctx, state, x, y, sx);
   if (state.waypoint) {
     ctx.fillStyle = COLORS.mapRoute;
     ctx.beginPath();
@@ -603,10 +676,10 @@ export function buildParchment(size) {
 }
 
 const REGION_LABELS = [
-  ['PINE FOREST', 1180, 420],
+  ['PINE FOREST', 1000, 520],
   ['VOLCANIC RIDGE', 2600, 900],
   ['ASHEN VALE', 1980, 1990],
-  ['TIDAL COAST', 640, 2150],
+  ['TIDAL COAST', 700, 2040],
 ];
 
 export function drawBigMap(ctx, state, view) {
@@ -614,7 +687,10 @@ export function drawBigMap(ctx, state, view) {
   const s = map.size / 3200;
   panel(ctx, p.x, p.y, p.w, p.h, 14);
   label(ctx, 'ASHEN VALE', p.x + 214, p.y + 38, 26, COLORS.text, { weight: '700', font: FONT.map });
-  label(ctx, '4 regions · 8 landmarks · 5 tasks · 12 waystones', p.x + p.w - 20, p.y + 38, 12, COLORS.dim, { align: 'right' });
+  const world = state.world;
+  // The sheet's tally, in two short lines clear of the title: what the Vale holds, all of it walkable.
+  label(ctx, `${REGIONS.length} regions · ${world.landmarks.length} landmarks · ${TASK_COUNT} tasks`, p.x + p.w - 20, p.y + 28, 12, COLORS.dim, { align: 'right' });
+  label(ctx, `${WAYSTONE.total} waystones · ${state.npcs.length} townsfolk · ${world.vistas.length} vistas`, p.x + p.w - 20, p.y + 44, 12, COLORS.dim, { align: 'right' });
   ctx.save();
   ctx.strokeStyle = COLORS.panelEdge;
   ctx.lineWidth = 1;
@@ -623,10 +699,10 @@ export function drawBigMap(ctx, state, view) {
   ctx.rect(map.x, map.y, map.size, map.size);
   ctx.clip();
   ctx.drawImage(state.parchment, map.x, map.y, map.size, map.size);
-  ctx.globalAlpha = 0.78;
+  ctx.globalAlpha = 0.92;
   ctx.drawImage(state.terrain, 0, 0, state.terrain.width, state.terrain.height, map.x, map.y, map.size, map.size);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(232,220,189,0.42)';
+  ctx.fillStyle = 'rgba(232,220,189,0.24)';
   ctx.fillRect(map.x, map.y, map.size, map.size);
   ctx.strokeStyle = 'rgba(74,58,42,0.18)';
   ctx.lineWidth = 1;
@@ -638,15 +714,24 @@ export function drawBigMap(ctx, state, view) {
     ctx.lineTo(map.x + map.size, map.y + (map.size / 4) * i);
   }
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(74,58,42,0.55)';
-  ctx.lineWidth = 2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const road of state.world.roads) {
+  const strokePath = (points) => {
     ctx.beginPath();
-    road.points.forEach(([x, y], i) => (i ? ctx.lineTo(map.x + x * s, map.y + y * s) : ctx.moveTo(map.x + x * s, map.y + y * s)));
+    points.forEach(([x, y], i) => (i ? ctx.lineTo(map.x + x * s, map.y + y * s) : ctx.moveTo(map.x + x * s, map.y + y * s)));
     ctx.stroke();
+  };
+  // Roads in ink on a pale casing; the trails, for walkers only, as a fine dotted line.
+  for (const [color, width] of [['rgba(232,220,189,0.9)', 4.4], ['rgba(64,48,36,0.88)', 2.1]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (const road of world.roads) strokePath(road.points);
   }
+  ctx.strokeStyle = 'rgba(64,48,36,0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([2, 3]);
+  for (const trail of world.trails) strokePath(trail.points);
+  ctx.setLineDash([]);
   ctx.strokeStyle = 'rgba(74,58,42,0.7)';
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
@@ -667,24 +752,16 @@ export function drawBigMap(ctx, state, view) {
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
   }
-  for (const l of state.world.landmarks) {
+  for (const l of world.landmarks) {
     const lx = map.x + l.x * s;
     const ly = map.y + l.y * s;
     if (state.discovered.has(l.id)) {
-      ctx.fillStyle = 'rgba(232,220,189,0.9)';
-      ctx.beginPath();
-      ctx.arc(lx, ly, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = COLORS.ink;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      drawIcon(ctx, l.icon, lx, ly + 1, 5, COLORS.ink);
-      label(ctx, l.name, lx + 13, ly + 4, 11, COLORS.ink, { weight: '700' });
+      disc(ctx, lx, ly, 11, 'rgba(232,220,189,0.95)', COLORS.ink, 1.4);
+      drawIcon(ctx, l.icon, lx, ly + 1, 5.5, COLORS.ink);
+      const [dx, dy, align] = l.tag ?? [15, 4, 'left'];
+      label(ctx, l.name, lx + dx, ly + dy, 13, COLORS.ink, { weight: '700', align, halo: 'rgba(232,220,189,0.92)' });
     } else {
-      ctx.fillStyle = 'rgba(120,104,80,0.55)';
-      ctx.beginPath();
-      ctx.arc(lx, ly, 5, 0, Math.PI * 2);
-      ctx.fill();
+      disc(ctx, lx, ly, 5, 'rgba(120,104,80,0.55)');
       label(ctx, '?', lx, ly + 4, 11, COLORS.parchment, { weight: '700', align: 'center' });
     }
   }
@@ -700,21 +777,25 @@ export function drawBigMap(ctx, state, view) {
   }
   // Waystones: a teal diamond once awakened, an ink outline while it sleeps.
   ctx.lineWidth = 1.2;
-  for (const st of state.world.waystones) {
+  for (const st of world.waystones) {
     const wx = map.x + st.x * s;
     const wy = map.y + st.y * s;
     const awake = state.waystones.has(st.id);
     ctx.fillStyle = awake ? COLORS.waystone : 'rgba(232,220,189,0.6)';
     ctx.strokeStyle = awake ? '#1f6f66' : 'rgba(74,58,42,0.6)';
     ctx.beginPath();
-    ctx.moveTo(wx, wy - 4.5);
-    ctx.lineTo(wx + 4.5, wy);
-    ctx.lineTo(wx, wy + 4.5);
-    ctx.lineTo(wx - 4.5, wy);
+    ctx.moveTo(wx, wy - 5);
+    ctx.lineTo(wx + 5, wy);
+    ctx.lineTo(wx, wy + 5);
+    ctx.lineTo(wx - 5, wy);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
+  // Every soul in the Vale, named or walking: a pin for each of the townsfolk.
+  for (const npc of state.npcs) disc(ctx, map.x + npc.x * s, map.y + npc.y * s, 2.3, '#2a2420', 'rgba(232,220,189,0.9)', 1);
+  // The vistas, once the sixth waystone has opened them: an eye, red until you have stood there.
+  if (state.vistasOpen) for (const v of world.vistas) drawIcon(ctx, 'vista', map.x + v.x * s, map.y + v.y * s, 6, state.vistas.has(v.id) ? '#1f6f66' : COLORS.mapRoute);
   if (state.waypoint) {
     const wx = map.x + state.waypoint.x * s;
     const wy = map.y + state.waypoint.y * s;
@@ -752,27 +833,9 @@ export function drawBigMap(ctx, state, view) {
   // Compass rose.
   const cx = map.x + map.size - 42;
   const cy = map.y + map.size - 42;
-  ctx.fillStyle = 'rgba(232,220,189,0.85)';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 30, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.fillStyle = COLORS.ink;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 24);
-  ctx.lineTo(cx - 6, cy);
-  ctx.lineTo(cx + 6, cy);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(74,58,42,0.45)';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy + 24);
-  ctx.lineTo(cx - 6, cy);
-  ctx.lineTo(cx + 6, cy);
-  ctx.closePath();
-  ctx.fill();
+  disc(ctx, cx, cy, 30, 'rgba(232,220,189,0.85)', COLORS.ink);
+  tri(ctx, [[cx, cy - 24], [cx - 6, cy], [cx + 6, cy]], COLORS.ink);
+  tri(ctx, [[cx, cy + 24], [cx - 6, cy], [cx + 6, cy]], 'rgba(74,58,42,0.45)');
   label(ctx, 'N', cx, cy - 28, 12, COLORS.ink, { weight: '700', align: 'center', font: FONT.map });
   // Legend column.
   const lx = p.x + 20;
@@ -787,21 +850,18 @@ export function drawBigMap(ctx, state, view) {
     label(ctx, name, lx + 22, ly + 2, 13, COLORS.text);
     ly += 20;
   }
-  ly += 14;
-  label(ctx, `LANDMARKS ${state.discovered.size} / 8`, lx, ly, 11, COLORS.accent, { weight: '700', spacing: 2 });
+  ly += 10;
+  label(ctx, `LANDMARKS ${state.discovered.size} / ${world.landmarks.length}`, lx, ly, 11, COLORS.accent, { weight: '700', spacing: 2 });
   ly += 16;
-  for (const l of state.world.landmarks) {
+  for (const l of world.landmarks) {
     if (state.discovered.has(l.id)) {
-      ctx.fillStyle = COLORS.parchment;
-      ctx.beginPath();
-      ctx.arc(lx + 7, ly - 3, 7, 0, Math.PI * 2);
-      ctx.fill();
+      disc(ctx, lx + 7, ly - 3, 7, COLORS.parchment);
       drawIcon(ctx, l.icon, lx + 7, ly - 2, 4, COLORS.ink);
       label(ctx, l.name, lx + 20, ly + 1, 12, COLORS.text);
     } else {
       label(ctx, '?  unknown', lx + 1, ly + 1, 12, COLORS.locked);
     }
-    ly += 18;
+    ly += 17;
   }
   ly += 12;
   label(ctx, 'ROUTE', lx, ly, 11, COLORS.accent, { weight: '700', spacing: 2 });
@@ -829,9 +889,12 @@ export function drawBigMap(ctx, state, view) {
   ctx.fill();
   ctx.stroke();
   label(ctx, `${state.waystones.size} / ${WAYSTONE.total} waystones`, lx + 20, ly - 2, 12, COLORS.text);
-  label(ctx, 'Walk to a grey stone to wake it', lx, ly + 14, 11, COLORS.dim);
-  ly += 34;
-  label(ctx, state.player.mode === 'truck' ? 'Truck: roads only, use the bridge' : 'On foot: trails and fords are open', lx, ly, 11, COLORS.dim);
+  label(ctx, state.vistasOpen ? `${state.vistas.size} / ${world.vistas.length} vistas opened` : 'Walk to a grey stone to wake it; six open the vistas', lx, ly + 14, 11, COLORS.dim);
+  ly += 32;
+  disc(ctx, lx + 7, ly - 5, 3.2, '#2a2420', 'rgba(232,220,189,0.9)', 1);
+  label(ctx, `${state.npcs.length} townsfolk · talk to them`, lx + 20, ly - 1, 12, COLORS.text);
+  ly += 24;
+  label(ctx, state.player.mode === 'truck' ? 'Truck: roads only, use the bridges' : 'On foot: trails and fords are open', lx, ly, 11, COLORS.dim);
   label(ctx, 'Click the map to set a waypoint · Esc clears it · M closes', p.x + 214, p.y + p.h - 14, 12, COLORS.dim);
 }
 
@@ -844,14 +907,14 @@ export function drawJournal(ctx, state, view, light) {
   const h = view.h - 90 - 32;
   panel(ctx, x, y, w, h, 14);
   label(ctx, 'JOURNAL', x + 20, y + 34, 14, COLORS.accent, { weight: '700', spacing: 3 });
-  label(ctx, `Day ${state.time.day} · ${light.label} · ${state.quests.completed} of 5 tasks complete`, x + w - 20, y + 34, 12, COLORS.dim, { align: 'right' });
+  label(ctx, `Day ${state.time.day} · ${light.label} · ${state.quests.completed} of ${TASK_COUNT} tasks complete`, x + w - 20, y + 34, 12, COLORS.dim, { align: 'right' });
   let ry = y + 64;
   QUESTS.forEach((q, i) => {
     const status = state.quests.status[i];
     const active = status === 'active';
     if (active) {
       ctx.fillStyle = 'rgba(255,181,71,0.12)';
-      rrect(ctx, x + 12, ry - 18, w - 24, 62, 8);
+      rrect(ctx, x + 12, ry - 18, w - 24, 44, 8);
       ctx.fill();
     }
     ctx.strokeStyle = status === 'done' ? COLORS.done : active ? COLORS.active : COLORS.locked;
@@ -885,13 +948,13 @@ export function drawJournal(ctx, state, view, light) {
       ctx.arc(x + 36, ry - 2, 3, Math.PI, 0);
       ctx.stroke();
     }
-    label(ctx, `${i + 1}.`, x + 56, ry + 5, 14, active ? COLORS.active : COLORS.dim, { weight: '700' });
-    label(ctx, q.title, x + 78, ry + 5, 16, status === 'locked' ? COLORS.locked : COLORS.text, { weight: '700' });
+    label(ctx, `${i + 1}.`, x + 56, ry + 4, 13, active ? COLORS.active : COLORS.dim, { weight: '700' });
+    label(ctx, q.title, x + 78, ry + 4, 15, status === 'locked' ? COLORS.locked : COLORS.text, { weight: '700' });
     setFont(ctx, 12);
-    const objective = state.quests.step < 6 && state.quests.step >= 0 && objectiveForQuest(state, i);
+    const objective = state.quests.step < OBJECTIVES.length && state.quests.step >= 0 && objectiveForQuest(state, i);
     const lines = wrap(ctx, objective, w - 110);
-    lines.slice(0, 2).forEach((l, k) => label(ctx, l, x + 78, ry + 22 + k * 15, 12, status === 'locked' ? 'rgba(122,110,92,0.7)' : COLORS.dim));
-    ry += 62;
+    lines.slice(0, 1).forEach((l) => label(ctx, l, x + 78, ry + 18, 12, status === 'locked' ? 'rgba(122,110,92,0.7)' : COLORS.dim));
+    ry += 46;
   });
   ry += 6;
   ctx.strokeStyle = 'rgba(255,213,140,0.2)';
@@ -918,8 +981,8 @@ export function drawJournal(ctx, state, view, light) {
       ry += 15;
     }
   }
-  const names = [...state.discovered].map((id) => (landmarkById(state.world, id) ?? {}).name).filter(Boolean);
-  label(ctx, `Landmarks found ${state.discovered.size} / 8${names.length ? ` · ${names.join(', ')}` : ''}`, x + 20, y + h - 14, 11, COLORS.dim);
+  const vistas = state.vistasOpen ? ` · Vistas ${state.vistas.size} / ${state.world.vistas.length}` : '';
+  label(ctx, `Landmarks ${state.discovered.size} / ${state.world.landmarks.length} · Waystones ${state.waystones.size} / ${WAYSTONE.total}${vistas}`, x + 20, y + h - 14, 11, COLORS.dim);
 }
 
 function objectiveForQuest(state, questIndex) {
@@ -953,9 +1016,10 @@ export function drawBanner(ctx, state, view, centerX) {
   ctx.fillStyle = COLORS.accent;
   ctx.fillRect(x + 24, y + 22, 3, h - 44);
   const all = state.banner.kind === 'all-complete';
-  label(ctx, all ? 'ALL TASKS COMPLETE' : 'TASK COMPLETE', x + 40, y + 36, 12, COLORS.accent, { weight: '700', spacing: 3 });
+  const milestone = state.banner.kind === 'vistas' || state.banner.kind === 'waystones';
+  label(ctx, all ? 'ALL TASKS COMPLETE' : milestone ? `WAYSTONES · ${state.banner.kind === 'vistas' ? WAYSTONE.vistasAt : WAYSTONE.total} / ${WAYSTONE.total}` : 'TASK COMPLETE', x + 40, y + 36, 12, COLORS.accent, { weight: '700', spacing: 3 });
   label(ctx, state.banner.title, x + 40, y + 66, 26, COLORS.text, { weight: '700', font: FONT.map });
-  label(ctx, all ? 'The Vale is yours to roam.' : `Task ${state.banner.quest + 1} of 5 · ${state.banner.next ? `Next: ${state.banner.next.title}` : ''}`, x + 40, y + 88, 12, COLORS.dim);
+  label(ctx, all ? 'The Vale is yours to roam.' : state.banner.text ?? `Task ${state.banner.quest + 1} of ${TASK_COUNT} · ${state.banner.next ? `Next: ${state.banner.next.title}` : ''}`, x + 40, y + 88, 12, COLORS.dim);
   ctx.restore();
 }
 

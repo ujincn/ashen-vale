@@ -1,11 +1,15 @@
 // audio.js — every sound in the Vale is synthesised with WebAudio at run time: no audio files. Footsteps, the
-// pickup's engine and horn, the bell, the wind at night, the chimes when a task completes.
+// pickup's engine and horn, the bell, the wind at night, the chimes when a task completes; the region's ambient
+// bed (surf, forest rustle, ridge moan) lives in ambient-audio.js and hangs off this module.
+import { createAmbientBed, updateAmbientBed } from './ambient-audio.js';
+
 export function createAudio() {
   const audio = {
     ctx: null,
     master: null,
     engine: null,
     wind: null,
+    ambient: null,
     hum: null,
     ready: false,
     stepSide: 0,
@@ -63,6 +67,12 @@ export function initAudio(audio) {
   wind.connect(windFilter).connect(windGain).connect(audio.master);
   wind.start();
   audio.wind = { gain: windGain, filter: windFilter };
+  // The region's ambient bed; if a context can't be built the game stays silent, never broken.
+  try {
+    audio.ambient = createAmbientBed(ctx, audio.master);
+  } catch {
+    audio.ambient = null;
+  }
   audio.ready = true;
 }
 
@@ -159,9 +169,11 @@ export function playSound(audio, name) {
   }
 }
 
-/** Continuous beds: engine pitch and volume from the truck, wind from the hour. */
-export function updateAudio(audio, truck, light, dt) {
+/** Continuous beds: engine pitch and volume from the truck, wind from the hour, the ambient mix from where you
+ * stand. Takes the whole state so the ambient bed can follow the walker across regions. */
+export function updateAudio(audio, state, light, dt) {
   if (!audio.ready) return;
+  const truck = state.truck;
   const engine = audio.engine;
   const targetGain = truck.occupied ? 0.08 + 0.1 * Math.min(1, Math.abs(truck.speed) / 300) : 0;
   engine.gain.gain.value += (targetGain - engine.gain.gain.value) * Math.min(1, dt * 8);
@@ -170,4 +182,7 @@ export function updateAudio(audio, truck, light, dt) {
   const windTarget = light.isNight ? 0.07 + 0.03 * Math.sin(audio.ctx.currentTime * 0.7) : 0.015;
   audio.wind.gain.gain.value += (windTarget - audio.wind.gain.gain.value) * Math.min(1, dt * 2);
   audio.wind.filter.frequency.value = 420 + 160 * Math.sin(audio.ctx.currentTime * 0.3);
+  if (audio.ambient) {
+    updateAmbientBed(audio.ambient, state.world, state.player.x, state.player.y, light.isNight, dt, audio.ctx.currentTime);
+  }
 }

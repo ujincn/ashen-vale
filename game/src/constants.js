@@ -20,17 +20,19 @@ export const ROAD = { width: 26, color: [204, 186, 140], edge: [150, 134, 96], c
 export const RAIL = { width: 16, ballast: [92, 78, 66], tie: [58, 46, 36], steel: [172, 172, 170] };
 export const TRAIL = { width: 5, color: [196, 178, 132] };
 
-export const PLAYER = { radius: 10, walkSpeed: 96, runSpeed: 164, accel: 9, wadeFactor: 0.5, roadFactor: 1.12, lanternRadius: 120 };
+export const PLAYER = { radius: 10, walkSpeed: 96, runSpeed: 164, accel: 9, wadeFactor: 0.5, roadFactor: 1.12, lanternRadius: 120, litStride: 1.12 };
 export const TRUCK = {
   length: 60, width: 30, radius: 22, maxSpeed: 300, reverseSpeed: 95, accel: 190, drag: 0.55, turnRate: 2.3,
   headlightRange: 480, headlightHalfAngle: 0.46, start: { x: 1420, y: 2560, heading: -Math.PI / 2 },
 };
 export const CLOCK = { startHour: 16.2, hoursPerSecond: 0.05 };
-export const CAMERA = { footZoom: 1, truckZoom: 0.8, mapZoom: 0.9, follow: 4, lookAhead: 0.22, speedZoom: 0.1, journalLift: 100 };
+export const CAMERA = { footZoom: 1, truckZoom: 0.9, mapZoom: 0.9, follow: 4, lookAhead: 0.22, speedZoom: 0.12, journalLift: 100 };
 export const INTERACT = { range: 74 };
 // Landmarks are drawn this many times larger about their base, so they read as silhouettes from far off.
-export const LANDMARK_SCALE = { lighthouse: 1.5, windmill: 1.45, observatory: 1.35, colossus: 1.4, chapel: 1.35, office: 1.25, garage: 1.25, signal: 1.3 };
-export const WAYSTONE = { range: 30, total: 12 };
+export const LANDMARK_SCALE = { lighthouse: 1.5, windmill: 1.45, observatory: 1.35, colossus: 1.4, chapel: 1.35, office: 1.25, garage: 1.25, signal: 1.3, lookout: 1.3, barn: 1.25, pier: 1.2, springs: 1.25 };
+// Twelve waystones; the sixth woke opens the four vistas, the twelfth lengthens the walker's stride.
+export const WAYSTONE = { range: 30, total: 12, vistasAt: 6 };
+export const VISTA = { range: 34 };
 export const LANDMARK_CLEARING = 120;
 export const DISCOVER_RANGE = 240;
 export const GRID_CELL = 128;
@@ -38,7 +40,7 @@ export const GRID_CELL = 128;
 export const COLORS = {
   panel: 'rgba(24, 20, 16, 0.78)', panelEdge: 'rgba(255, 213, 140, 0.32)', keycap: '#f4ead4',
   waystone: '#7fe0d0', text: '#f4ead4', dim: '#bfb29a', accent: '#ffb547', route: '#ffd36b', done: '#74c876', active: '#ffd36b', locked: '#7a6e5c',
-  parchment: '#e8dcbd', parchmentDark: '#d2c195', ink: '#4a3a2a', inkLight: '#7a6a52', mapRoute: '#b8352a',
+  parchment: '#e8dcbd', parchmentDark: '#d2c195', ink: '#4a3a2a', inkLight: '#7a6a52', mapRoute: '#b8352a', vista: '#ffd36b',
 };
 export const FONT = {
   ui: 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',

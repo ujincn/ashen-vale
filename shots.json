@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover-map-route.jpg", "query": "?shot=map", "shows": "Big relief map with the route to the quarry, landmarks and waystones, legend; beside it the walker and the parked pickup at the chapel door" },
-  { "name": "2-vehicle-bridge.jpg", "query": "?shot=vehicle", "shows": "Driving the pickup across the railway bridge at golden hour, compass strip, signal lamp ahead" },
-  { "name": "3-night-headlights.jpg", "query": "?shot=night", "shows": "Night on the ridge road: Crater Lake discovered, the walker's lantern, the pickup's headlights, the Colossus, an awakened waystone" },
-  { "name": "4-quest-complete.jpg", "query": "?shot=quest", "shows": "Task complete at the Windmill: the miller speaks, the completion banner, the journal open" }
+  { "name": "1-cover-map-route.jpg", "query": "?shot=map", "shows": "The big map of the whole Vale, 4 regions, 12 landmarks named and pinned, the route to the quarry, 12 waystones, 6 awake, the 4 vistas open, 18 townsfolk, the legend; beside it the crossroads at the chapel door: the walker, the warden, the notice board, the parked pickup, three townsfolk on the roads and the Bell Hill vista" },
+  { "name": "2-vehicle-coast.jpg", "query": "?shot=vehicle", "shows": "Dusk on the Coast Road: the pickup running in to the lighthouse with its headlights on, the Old Pier and its one boat, the fisher, gulls, the river mouth, roadside lamps, the quarry behind; tracker on task 7 of 8 warning that the pier is beyond the ford" },
+  { "name": "3-night-headlights.jpg", "query": "?shot=night", "shows": "Night on the ridge road: Crater Lake discovered, the walker's lantern, the pickup's headlights on a herd of deer, the Colossus and the Keeper, the stone bridge, the Sulfur Springs gate and lantern, an awakened waystone, amber roadside lamps" },
+  { "name": "4-quest-complete.jpg", "query": "?shot=quest", "shows": "Task complete at the Windmill: the miller speaks, the completion banner, the journal open on all eight tasks with its log, the pickup, deer grazing the pine trail, a waystone awake" }
 ]

@@ -2,6 +2,7 @@
 # tools/shoot.sh — renders each ?shot= pose of ASHEN VALE in headless Chrome at 1280x720 and writes JPEGs
 # (quality 80, so each stays under the 256 KiB cap) into screenshots/. Also renders the real opening frame
 # (?shot=start) to /tmp/ashen-start-check.jpg for a look. Usage: tools/shoot.sh [port]   (needs node + Google Chrome)
+# The cover is the big map; the others are the Coast Road at dusk, the ridge road at night and the Windmill.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT="${1:-8093}"
@@ -29,7 +30,7 @@ shoot() {
 }
 
 shoot map screenshots/1-cover-map-route.jpg
-shoot vehicle screenshots/2-vehicle-bridge.jpg
+shoot vehicle screenshots/2-vehicle-coast.jpg
 shoot night screenshots/3-night-headlights.jpg
 shoot quest screenshots/4-quest-complete.jpg
 shoot start /tmp/ashen-start-check.jpg

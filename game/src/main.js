@@ -1,10 +1,11 @@
 // main.js — boot: the canvas, the URL's ?shot= and ?seed=, the game, the input, and the fixed-step loop that
 // updates at 60 Hz and renders every animation frame. Nothing here touches the network.
-import { createGame, update } from './game.js';
-import { createInput, endStep } from './input.js';
-import { initAudio } from './audio.js';
+// The renderer is imported ahead of the game so the modules that draw the Vale lead the load order.
 import { renderFrame } from './render.js';
+import { createGame, update } from './game.js';
+import { initAudio } from './audio.js';
 import { applyPose, POSE_NAMES } from './poses.js';
+import { createInput, endStep } from './input.js';
 import { lightParams } from './time.js';
 
 const canvas = document.getElementById('game');

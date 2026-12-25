@@ -1,18 +1,14 @@
-// quests.js — the five-task chain and the journal. A pure state machine: the game reports an interaction, this
+// quests.js — the eight-task chain and the journal. A pure state machine: the game reports an interaction, this
 // module advances the chain and hands back what to show and log.
+import { WAYSTONE } from './constants.js';
 import { QUESTS, OBJECTIVES } from './quest-data.js';
 
 export { QUESTS, OBJECTIVES };
 
+export const TASK_COUNT = QUESTS.length;
+
 export function createQuestState() {
-  return {
-    step: 0,
-    keys: false,
-    signalLit: false,
-    log: [ARRIVAL, QUESTS[0].intro],
-    status: QUESTS.map((q, i) => (i === 0 ? 'active' : 'locked')),
-    completed: 0,
-  };
+  return { step: 0, keys: false, signalLit: false, lit: false, log: [ARRIVAL, QUESTS[0].intro], status: QUESTS.map((q, i) => (i === 0 ? 'active' : 'locked')), completed: 0 };
 }
 
 /** The objective the player is on now, or null once the chain is done. */
@@ -61,9 +57,19 @@ export function completeObjective(state) {
   return { kind, quest, title: quest.title, text: objective.done, next: currentQuest(state) };
 }
 
-/** A discovery (bell, lighthouse, telescope) adds a journal line and marks the landmark found. */
+/** A discovery, a conversation or a vista adds a journal line. */
 export function logDiscovery(state, text) {
   state.log.push(text);
+}
+
+/**
+ * What the waystones give back at a count: nothing, the four vistas opening at WAYSTONE.vistasAt, the walker's
+ * stride lengthening at WAYSTONE.total. Pure, so the HUD, the log and the tests agree.
+ */
+export function waystoneMilestone(count) {
+  if (count === WAYSTONE.vistasAt) return { kind: 'vistas', title: 'The Old Vistas Wake', sub: 'Six waystones awake: four vistas, one to a region, are marked on your map.', text: 'Six waystones awake. Four vistas, one to a region, are marked on the map: go and look.' };
+  if (count === WAYSTONE.total) return { kind: 'waystones', title: 'All Twelve Waystones Awake', sub: 'Every road in the Vale is lit for you now, and your stride lengthens.', text: 'All twelve waystones awake. Every road is lit, and your stride lengthens.' };
+  return null;
 }
 
 export const ARRIVAL = 'Day 1. You arrive at Vale Chapel with an empty journal and a whole valley ahead.';
@@ -82,7 +88,7 @@ export function logForStep(step) {
 /** The tracker line: objective text plus the hint of the quest it belongs to. */
 export function trackerText(state) {
   const objective = currentObjective(state);
-  if (!objective) return { title: 'The Vale is yours', objective: 'All five tasks complete. Roam, drive, discover.', hint: '' };
+  if (!objective) return { title: 'The Vale is yours', objective: `All ${TASK_COUNT} tasks complete. Roam, drive, discover.`, hint: '', index: TASK_COUNT };
   const quest = QUESTS[objective.quest];
   return { title: quest.title, objective: objective.objective, hint: quest.hint, index: objective.quest + 1 };
 }

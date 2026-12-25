@@ -1,7 +1,7 @@
 // render-terrain.js — paints the whole ground once into an offscreen layer at half resolution: blended region
 // tones with grain, hillshade from the height field (steep ground shows rock, the high volcano pales to ash), the
-// sea and sand, the river, the crater, roads, the railway, trails, the quarry terraces and the yards under the
-// landmarks. The frame then draws the visible slice of this layer.
+// sea and sand, the river, the farm's striped fields, the springs' pools, the crater, roads, the railway, trails,
+// the quarry terraces and the yards under the landmarks. The frame then draws the visible slice of this layer.
 import { RIVER, CRATER, ROAD, RAIL, TRAIL, LANDMARK_SCALE } from './constants.js';
 import { terrainColorAt, coastX, elevationAt } from './world.js';
 
@@ -87,6 +87,34 @@ function drawRiver(ctx, world, scale) {
   strokePath(ctx, world.river, scale, rgb(RIVER.waterLight, 0.45), RIVER.width * 0.3);
 }
 
+/** The farm's fields: dark soil, crop rows across, a hedgerow round each one. */
+function drawFields(ctx, world, scale) {
+  for (const [x, y, w, h] of world.fields) {
+    ctx.fillStyle = 'rgb(148,116,76)';
+    ctx.fillRect(x * scale, y * scale, w * scale, h * scale);
+    ctx.fillStyle = 'rgb(186,172,84)';
+    for (let ry = y + 4; ry < y + h - 3; ry += 11) ctx.fillRect((x + 4) * scale, ry * scale, (w - 8) * scale, 5.5 * scale);
+    ctx.strokeStyle = 'rgb(88,110,60)';
+    ctx.lineWidth = 3.5 * scale;
+    ctx.strokeRect(x * scale, y * scale, w * scale, h * scale);
+  }
+}
+
+/** The Sulfur Springs' pools: mineral teal with a hot orange heart and a pale sinter rim. */
+function drawPools(ctx, world, scale) {
+  for (const [x, y, r] of world.pools) {
+    const g = ctx.createRadialGradient(x * scale, y * scale, 1, x * scale, y * scale, r * scale);
+    g.addColorStop(0, 'rgb(238,148,84)');
+    g.addColorStop(0.34, 'rgb(152,208,192)');
+    g.addColorStop(0.88, 'rgb(110,186,176)');
+    g.addColorStop(1, 'rgb(228,222,198)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x * scale, y * scale, r * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawCrater(ctx, scale) {
   const cx = CRATER.x * scale;
   const cy = CRATER.y * scale;
@@ -165,7 +193,7 @@ function drawQuarryTerraces(ctx, world, scale) {
 
 function drawLandmarkYards(ctx, world, scale) {
   for (const landmark of world.landmarks) {
-    if (landmark.id === 'crater' || landmark.id === 'bridge') continue;
+    if (['crater', 'bridge', 'pier', 'springs'].includes(landmark.id)) continue;
     ctx.fillStyle = 'rgba(214,198,152,0.32)';
     ctx.beginPath();
     ctx.arc(landmark.x * scale, landmark.y * scale, 54 * (LANDMARK_SCALE[landmark.id] ?? 1) * scale, 0, Math.PI * 2);
@@ -181,6 +209,8 @@ export function renderTerrainLayer(world) {
   const ctx = canvas.getContext('2d');
   drawGroundCells(ctx, world, TERRAIN_SCALE);
   drawRiver(ctx, world, TERRAIN_SCALE);
+  drawFields(ctx, world, TERRAIN_SCALE);
+  drawPools(ctx, world, TERRAIN_SCALE);
   drawCrater(ctx, TERRAIN_SCALE);
   drawRoads(ctx, world, TERRAIN_SCALE);
   drawRailway(ctx, world, TERRAIN_SCALE);

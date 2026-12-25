@@ -1,27 +1,12 @@
 // player.js — the walker: two movement sets live in the game (this one on foot, vehicles.js for the pickup).
 // On foot the body accelerates toward the held direction with a little inertia, runs with Shift, is quicker on
-// roads, slower in the river (wading), and slides along whatever blocks it.
+// roads, slower in the river (wading), and slides along whatever blocks it. The game hands in the movement order
+// ({ x, y, run }) so this module needs to know nothing about the keyboard.
 import { PLAYER } from './constants.js';
-import { axis, isRunning } from './input.js';
 import { isBlocked, isWading, nearestRoadDistance } from './world.js';
 
 export function createPlayer(x, y) {
-  return {
-    x,
-    y,
-    vx: 0,
-    vy: 0,
-    facing: 1,
-    heading: -Math.PI / 2,
-    speed: 0,
-    moving: false,
-    running: false,
-    wading: false,
-    onRoad: false,
-    anim: 0,
-    stepTimer: 0,
-    mode: 'foot',
-  };
+  return { x, y, vx: 0, vy: 0, facing: 1, heading: -Math.PI / 2, speed: 0, moving: false, running: false, wading: false, onRoad: false, anim: 0, stepTimer: 0, mode: 'foot', lit: false };
 }
 
 /** Axis-separated move with sliding: try the full step, then each axis alone, so bodies glide along walls. */
@@ -46,22 +31,22 @@ export function moveWithCollision(body, dx, dy, world, mode) {
   return moved;
 }
 
-export function updateOnFoot(player, input, dt, world) {
-  const a = axis(input);
-  player.running = isRunning(input);
+export function updateOnFoot(player, move, dt, world) {
+  player.running = move.run;
   const wading = isWading(world, player.x, player.y);
   const onRoad = !wading && nearestRoadDistance(world, player.x, player.y, true) < 15;
   let topSpeed = player.running ? PLAYER.runSpeed : PLAYER.walkSpeed;
   if (wading) topSpeed *= PLAYER.wadeFactor;
   else if (onRoad) topSpeed *= PLAYER.roadFactor;
+  if (player.lit) topSpeed *= PLAYER.litStride;
   let tx = 0;
   let ty = 0;
-  const len = Math.hypot(a.x, a.y);
+  const len = Math.hypot(move.x, move.y);
   if (len > 0) {
-    tx = (a.x / len) * topSpeed;
-    ty = (a.y / len) * topSpeed;
+    tx = (move.x / len) * topSpeed;
+    ty = (move.y / len) * topSpeed;
     player.heading = Math.atan2(ty, tx);
-    if (a.x !== 0) player.facing = a.x > 0 ? 1 : -1;
+    if (move.x !== 0) player.facing = move.x > 0 ? 1 : -1;
   }
   const k = 1 - Math.exp(-dt * PLAYER.accel);
   player.vx += (tx - player.vx) * k;

@@ -1,6 +1,6 @@
 // particles.js — dust, sparks, embers, steam, smoke, fireflies and foam: a small pooled particle system with the
 // ambient emitters that keep the Vale alive (crater steam and embers, chimney smoke, night fireflies, surf foam).
-import { mulberry32 } from './seeded-random.js';
+import { mulberry32 } from './random.js';
 import { CRATER } from './constants.js';
 import { coastX, regionWeights } from './world.js';
 
@@ -108,6 +108,11 @@ export function updateAmbient(particles, world, view, light, time, dt) {
       const r = rng() * (CRATER.radius - 50);
       emit(particles, 'ember', CRATER.x + Math.cos(a) * r, CRATER.y + Math.sin(a) * r, { speed: 26, jitter: 8 });
     }
+  }
+  // The Sulfur Springs breathe a thinner steam all day.
+  if (inView(2718, 1556, 170) && rng() < dt * 4) {
+    const [px, py, pr] = world.pools[Math.floor(rng() * world.pools.length)];
+    emit(particles, 'steam', px, py, { speed: 3, jitter: pr });
   }
   if (light.isNight && rng() < dt * 14) {
     const x = view.x0 + rng() * (view.x1 - view.x0);

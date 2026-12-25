@@ -56,9 +56,15 @@ export function isHeld(input, code) {
   return input.held.has(code);
 }
 
+/** True while Shift is held. */
 export function isRunning(input) {
   for (const key of RUN_KEYS) if (input.held.has(key)) return true;
   return false;
+}
+
+/** The movement order for one step: the axis and whether to run, for the walker and the pickup to read. */
+export function steer(input) {
+  return { ...axis(input), run: isRunning(input) };
 }
 
 /** True once per key press; the press is consumed. */

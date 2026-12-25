@@ -1,7 +1,8 @@
 // poses.js — ?shot=<name> freezes the game at a decisive moment for a screenshot, using the game's own state,
-// simulation and render: start (the chapel at the beginning), map (cover: big map open, route, walker and pickup),
-// vehicle (the pickup crossing the railway bridge at golden hour), night (on foot up the ridge road as Crater
-// Lake comes into view) and quest (a task just completed at the Windmill, the miller speaking, journal open).
+// simulation and render: start (the chapel at the beginning), map (cover: big map open, the crossroads at the
+// chapel door), vehicle (the pickup rolling down the Coast Road to the lighthouse at dusk), night (on foot up the
+// ridge road as Crater Lake comes into view) and quest (a task just completed at the Windmill, the miller
+// speaking, journal open).
 import { TRUCK } from './constants.js';
 import { setHour, lightParams } from './time.js';
 import { setWaypoint } from './map.js';
@@ -9,26 +10,33 @@ import { recomputeRoute, snapCamera } from './game.js';
 import { logForStep } from './quests.js';
 import { QUESTS, OBJECTIVES } from './quest-data.js';
 import { emit, updateParticles, updateAmbient } from './particles.js';
+import { updateWildlife } from './wildlife.js';
+import { placeWanderer } from './townsfolk.js';
 
 export const POSE_NAMES = ['start', 'map', 'vehicle', 'night', 'quest'];
 
-/** Put the chain at an objective index (0..5) and derive every quest's status from it, as completeObjective would. */
+/** Put the chain at an objective index and derive every quest's status from it, as completeObjective would. */
 function setStep(state, step) {
   const q = state.quests;
   q.step = step;
-  const questOfStep = [0, 0, 1, 2, 3, 4];
-  const active = step >= questOfStep.length ? -1 : questOfStep[step];
+  const active = step >= OBJECTIVES.length ? -1 : OBJECTIVES[step].quest;
   q.status = QUESTS.map((quest, i) => (i < active || active < 0 ? 'done' : i === active ? 'active' : 'locked'));
   q.completed = q.status.filter((s) => s === 'done').length;
   q.keys = step >= 2;
   q.signalLit = step >= 4;
 }
 
-/** Let the world breathe for `seconds` before the shutter: the ambient emitters spawn and every particle moves on. */
-function letAir(state, seconds) {
-  const { player } = state;
+/** Let the world breathe for `seconds` before the shutter: the ambient emitters spawn and every particle moves on.
+ * Wildlife runs on its own clock (`wildlifeSeconds`): the deer freeze mid-stride, the flock hangs where the pose
+ * wants it, whatever the particle budget. */
+function letAir(state, seconds, wildlifeSeconds = seconds) {
+  const { player, truck } = state;
   const view = { x0: player.x - 760, y0: player.y - 520, x1: player.x + 760, y1: player.y + 520 };
   const light = lightParams(state.time.hour);
+  const actors = [{ x: player.x, y: player.y }, { x: truck.x, y: truck.y }];
+  for (let t = 0; t < wildlifeSeconds; t += 1 / 60) {
+    updateWildlife(state.wildlife, state.world, actors, 1 / 60);
+  }
   for (let t = 0; t < seconds; t += 1 / 60) {
     updateAmbient(state.particles, state.world, view, light, state.time.elapsed + t, 1 / 60);
     updateParticles(state.particles, 1 / 60, state.time.elapsed + t);
@@ -70,19 +78,21 @@ export function applyPose(state, name) {
       setStep(state, 0);
       state.quests.log = logForStep(0);
       for (const l of world.landmarks) state.discovered.add(l.id);
-      for (const id of ['meadow', 'cairn']) state.waystones.add(id);
-      // On the Mill Road north of the chapel: the church whole in the left strip, the walker heading down to it,
-      // and nothing tall peeking out above the map.
-      player.x = 1560;
-      player.y = 1550;
-      player.facing = -1;
+      // Six waystones awake: the vistas are open and marked, as the tracker and the legend say.
+      for (const id of ['meadow', 'cairn', 'gulls', 'ford', 'mill', 'pines']) state.waystones.add(id);
+      state.vistasOpen = true;
+      state.vistas.add('bell-hill');
+      // Walking in along the Mill Road to the crossroads at the chapel door: the notice board at hand, the warden
+      // waiting, the pickup drawn up on the quarry road, the walkers out, and every road in the Vale forking here.
+      player.x = 1585;
+      player.y = 1728;
+      player.facing = 1;
       player.moving = true;
       player.anim = 0.3;
-      player.heading = Math.atan2(1720 - 1550, 1560 - 1560);
-      truck.x = 1524;
-      truck.y = 1596;
-      truck.heading = -1.86;
-      truck.heading = player.heading;
+      player.heading = Math.atan2(1750 - 1720, 1660 - 1560);
+      truck.x = 1626;
+      truck.y = 1811;
+      truck.heading = Math.atan2(1750 - 2116, 1660 - 1459);
       truck.speed = 0;
       state.mapOpen = true;
       state.journalOpen = false;
@@ -90,15 +100,17 @@ export function applyPose(state, name) {
       break;
     }
     case 'vehicle': {
-      setHour(state.time, 18.8);
-      setStep(state, 3);
-      state.quests.log = logForStep(3);
-      for (const id of ['chapel', 'quarry', 'bridge', 'windmill']) state.discovered.add(id);
-      state.waystones.add('ford');
-      const b = world.bridge;
-      truck.x = 1474;
-      truck.y = 2060;
-      truck.heading = b.angle + 0.08;
+      setHour(state.time, 19.25);
+      setStep(state, 7);
+      state.quests.log = logForStep(7);
+      for (const l of world.landmarks) state.discovered.add(l.id);
+      for (const id of ['shore', 'quarry', 'ford', 'cairn', 'meadow', 'gulls']) state.waystones.add(id);
+      state.vistasOpen = true;
+      // Dusk on the Coast Road: the pickup running in to the lighthouse with its lamps on, the pier and the river
+      // mouth ahead, the quarry falling behind, and the tracker warning that the last stretch is on foot.
+      truck.x = 690;
+      truck.y = 2537;
+      truck.heading = Math.atan2(2530 - 2570, 624 - 1000);
       truck.speed = 232;
       truck.throttle = 1;
       truck.occupied = true;
@@ -107,6 +119,7 @@ export function applyPose(state, name) {
       player.mode = 'truck';
       player.x = truck.x;
       player.y = truck.y;
+      player.heading = truck.heading;
       state.mapOpen = false;
       state.journalOpen = false;
       dustTrail(state, 1.3);
@@ -136,7 +149,8 @@ export function applyPose(state, name) {
       state.toastTime = 1.4;
       state.mapOpen = false;
       state.journalOpen = false;
-      letAir(state, 6);
+      // Six seconds of air, but the deer are frozen a second in: mid-gallop across the road, in the headlights.
+      letAir(state, 6, 1.05);
       break;
     }
     case 'quest': {
@@ -170,6 +184,8 @@ export function applyPose(state, name) {
       setHour(state.time, 16.2);
       break;
   }
+  // Whoever walks the roads stands where the clock has brought them.
+  for (const npc of state.npcs) if (npc.wanders) Object.assign(npc, placeWanderer(npc, state.time.elapsed));
   recomputeRoute(state);
   snapCamera(state);
 }
